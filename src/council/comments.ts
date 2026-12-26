@@ -187,7 +187,9 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
     linkedClaimsLine('Fixed', councilCase, claims.filter(isFixed)),
     duplicatesLine(claims),
     droppedClaimsLine(claims),
-    scope.coverage.full + scope.coverage.partial === 0 && 'No file could be reviewed',
+    !scope.isIncremental &&
+      scope.coverage.full + scope.coverage.partial === 0 &&
+      'No file could be reviewed',
     unreviewedFilesLine(scope.coverage),
     ignoredFilesLine(scope),
     overLimitLine(scope.droppedSeverities),

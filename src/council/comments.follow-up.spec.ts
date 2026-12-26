@@ -80,3 +80,22 @@ describe('finalReviewText with old claims', () => {
     expect(lines).toStrictEqual(['- Duplicate threads resolved: 1']);
   });
 });
+
+describe('finalReviewText over an incremental diff without new code', () => {
+  it('does not say that no file could be reviewed', () => {
+    const body = finalReviewText(councilCase, {
+      event: 'APPROVE',
+      verdictSource: 'CONSENSUS',
+      claims: [],
+      scope: {
+        coverage: { full: 0, partial: 0, ignored: 0, too_large: 0, binary: 0 },
+        ignoredFiles: [],
+        droppedSeverities: [],
+        isIncremental: true,
+      },
+      summary: 'Done.',
+    });
+
+    expect(body).not.toContain('No file could be reviewed');
+  });
+});
