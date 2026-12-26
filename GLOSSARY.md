@@ -83,3 +83,15 @@ _Avoid_: Role, summarizer
 **Record**:
 One comment by somebody whose comments count, cleaned and in a fixed shape. It is still untrusted.
 _Avoid_: Comment, transcript
+
+**Follow-up**:
+A case on a pull request that already had one. It checks the carried claims before it looks for new problems.
+_Avoid_: Re-review, rerun
+
+**Carried claim**:
+A claim an earlier case left open, continued in the new case under a new code and in its old thread.
+_Avoid_: Old issue, inherited claim
+
+**Settled claim**:
+A claim that was conceded or sustained in a case that reached its summary. A follow-up asks only whether it is fixed, unless a person replied to it.
+_Avoid_: Closed claim, resolved claim (a thread is resolved, not a claim)
