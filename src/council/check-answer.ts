@@ -12,6 +12,32 @@ export function checkAnsweredCodes(askedCodes: string[], answeredCodes: string[]
   }
 }
 
+export function checkFollowUps(
+  askedCodes: string[],
+  followUps: { code: string; duplicateOf?: string }[] = []
+): void {
+  checkAnsweredCodes(
+    askedCodes,
+    followUps.map(({ code }) => code)
+  );
+
+  const duplicates = new Set(
+    followUps.filter(({ duplicateOf }) => duplicateOf !== undefined).map(({ code }) => code)
+  );
+
+  for (const { code, duplicateOf } of followUps) {
+    if (duplicateOf === undefined) {
+      continue;
+    }
+
+    const earlierCodes = askedCodes.slice(0, askedCodes.indexOf(code));
+
+    if (!earlierCodes.includes(duplicateOf) || duplicates.has(duplicateOf)) {
+      throw new RetryableError(`${code} can't be a duplicate of ${JSON.stringify(duplicateOf)}`);
+    }
+  }
+}
+
 export function checkClaimFiles(claims: { file: string }[], diffText: string): void {
   const files = parseDiff(diffText);
   const unknown = claims.find(({ file }) => !files.has(file));

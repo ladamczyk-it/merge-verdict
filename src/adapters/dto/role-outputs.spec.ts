@@ -20,6 +20,20 @@ const completeClaims = {
   ],
 };
 
+const completeFollowUp = {
+  code: 'C2',
+  status: 'DUPLICATE',
+  reason: 'C1 makes the same point.',
+  duplicateOf: 'C1',
+};
+
+const followUpOfEachStatus = [
+  { code: 'C1', status: 'FIXED', reason: 'The counter is reset now.' },
+  completeFollowUp,
+  { code: 'C3', status: 'NOT_FIXED', reason: 'The counter still only grows.' },
+  { code: 'C4', status: 'CANT_TELL', reason: 'The reset is outside the code shown.' },
+];
+
 const completeEvaluation = {
   evaluations: [
     {
@@ -230,5 +244,66 @@ describe('role outputs', () => {
     const result = await parseAndValidate(ProsecutorClaimsDto, { claims });
 
     expect(result.claims).toHaveLength(21);
+  });
+});
+
+describe('follow-ups in the prosecutor claims', () => {
+  it('one follow-up of each status validates', async () => {
+    const result = await parseAndValidate(ProsecutorClaimsDto, {
+      followUps: followUpOfEachStatus,
+      claims: [],
+    });
+
+    expect(result.followUps).toHaveLength(4);
+  });
+
+  it('an answer without followUps validates', async () => {
+    const result = await parseAndValidate(ProsecutorClaimsDto, completeClaims);
+
+    expect(result.followUps).toBeUndefined();
+  });
+
+  it('DUPLICATE without duplicateOf is refused', async () => {
+    const { code, status, reason } = completeFollowUp;
+
+    await expect(
+      parseAndValidate(ProsecutorClaimsDto, {
+        followUps: [{ code, status, reason }],
+        claims: [],
+      })
+    ).rejects.toThrow('followUps.0.duplicateOf');
+  });
+
+  it('FIXED with duplicateOf is refused', async () => {
+    const followUp = { ...completeFollowUp, status: 'FIXED' };
+
+    await expect(
+      parseAndValidate(ProsecutorClaimsDto, { followUps: [followUp], claims: [] })
+    ).rejects.toThrow('followUps.0.duplicateOf');
+  });
+
+  it.each([
+    ['the status DISMISSED', 'status', 'DISMISSED'],
+    ['an empty reason', 'reason', ''],
+    ['a reason of 1,001 characters', 'reason', 'a'.repeat(1001)],
+  ])('%s is refused', async (_problem, field, value) => {
+    const followUp = { ...followUpOfEachStatus[0], [field]: value };
+
+    await expect(
+      parseAndValidate(ProsecutorClaimsDto, { followUps: [followUp], claims: [] })
+    ).rejects.toThrow(`followUps.0.${field}`);
+  });
+});
+
+describe('the follow-ups schema', () => {
+  it('the complete duplicate follow-up has the keys of the schema item', () => {
+    expect(Object.keys(completeFollowUp).sort()).toStrictEqual(
+      Object.keys(prosecutorClaimsSchema.properties.followUps.items.properties).sort()
+    );
+  });
+
+  it('lists followUps before claims and does not require it', () => {
+    expect(Object.keys(prosecutorClaimsSchema.properties)).toStrictEqual(['followUps', 'claims']);
+    expect(prosecutorClaimsSchema.required).toStrictEqual(['claims']);
   });
 });

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  Equals,
   IsArray,
   IsIn,
   IsInt,
@@ -15,8 +16,12 @@ import {
 
 import { SEVERITIES } from '#src/config/council-config.dto.js';
 
+import { answeredCodeProperties } from './prosecutor-evaluation.dto.js';
+
 // Prisma's Int is 32-bit.
 const MAXIMUM_LINE = 2_147_483_647;
+
+const FOLLOW_UP_STATUSES = ['FIXED', 'NOT_FIXED', 'CANT_TELL', 'DUPLICATE'] as const;
 
 class ProsecutorClaim {
   @IsString()
@@ -49,7 +54,35 @@ class ProsecutorClaim {
   objection: string;
 }
 
+class FollowUp {
+  @IsString()
+  @IsNotEmpty()
+  code: string;
+
+  @IsIn(FOLLOW_UP_STATUSES)
+  status: (typeof FOLLOW_UP_STATUSES)[number];
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  reason: string;
+
+  @IsString({ validateIf: ({ status }: FollowUp) => status === 'DUPLICATE' })
+  @Equals(undefined, {
+    validateIf: ({ status }: FollowUp) => status !== 'DUPLICATE',
+    message: 'only allowed with DUPLICATE',
+  })
+  duplicateOf?: string;
+}
+
 export class ProsecutorClaimsDto {
+  @ValidateIf((_answer, value) => value !== undefined)
+  @IsArray()
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => FollowUp)
+  followUps?: FollowUp[];
+
   @IsArray()
   @IsObject({ each: true })
   @ValidateNested({ each: true })
@@ -62,6 +95,22 @@ export const prosecutorClaimsSchema = {
   additionalProperties: false,
   required: ['claims'],
   properties: {
+    followUps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code', 'status', 'reason'],
+        properties: {
+          ...answeredCodeProperties(FOLLOW_UP_STATUSES),
+          duplicateOf: {
+            type: 'string',
+            description: 'Required for DUPLICATE. Omit it for every other status.',
+            minLength: 1,
+          },
+        },
+      },
+    },
     claims: {
       type: 'array',
       items: {
