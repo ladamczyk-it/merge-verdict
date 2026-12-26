@@ -41,4 +41,10 @@ export default {
   justifyDisable: {
     severity: 'error',
   },
+  future: {
+    unstable_skill_agy_sheriff: true,
+    unstable_skill_agy_review: true,
+    unstable_skill_agy_explore: true,
+    unstable_skill_agy_architect: true,
+  },
 } satisfies QoqConfig;
