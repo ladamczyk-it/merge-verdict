@@ -33,7 +33,7 @@ const oldClaim = {
   filePath: 'src/cache.ts',
   startLine: 3,
   endLine: 5,
-  subjectType: 'LINE' as const,
+  subjectType: 'line',
   severity: 'BLOCKER',
   title: 'Unbounded cache',
   objection: 'Nothing evicts entries.',
