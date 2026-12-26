@@ -16,6 +16,12 @@ import { type DiffFiles, parseDiff, splitDiff } from './diff-lines.js';
 import { fitDiff } from './fit-diff.js';
 import { buildPreflightFacts, parseNumstat, type PreflightFacts } from './preflight-facts.js';
 
+interface Diff {
+  text: string;
+  facts: PreflightFacts;
+  files: DiffFiles;
+}
+
 interface CheckoutTarget {
   caseId: number;
   repo: string; // "owner/name"
@@ -190,17 +196,18 @@ const git = (
   });
 
 /** For the git commands that say "no" with exit code 1. */
-const gitAnswersYes = (directory: string, args: string[], signal: AbortSignal): Promise<boolean> =>
-  git(directory, args, signal).then(
-    () => true,
-    (error: unknown) => {
-      if (error instanceof GitFailure && error.exitCode === 1) {
-        return false;
-      }
-
-      throw error;
+const gitUnlessNo = (
+  directory: string,
+  args: string[],
+  signal: AbortSignal
+): Promise<string | undefined> =>
+  git(directory, args, signal).catch((error: unknown) => {
+    if (error instanceof GitFailure && error.exitCode === 1) {
+      return undefined;
     }
-  );
+
+    throw error;
+  });
 
 // In a shallow clone `merge-base` can answer a commit that is too old. The answer holds when the
 // history was cut at none of the commits between it and the two sides.
@@ -210,15 +217,7 @@ const isMergeBaseProven = async (
   headSha: string,
   signal: AbortSignal
 ): Promise<boolean> => {
-  const mergeBase = await git(directory, ['merge-base', baseSha, headSha], signal).catch(
-    (error: unknown) => {
-      if (error instanceof GitFailure && error.exitCode === 1) {
-        return;
-      }
-
-      throw error;
-    }
-  );
+  const mergeBase = await gitUnlessNo(directory, ['merge-base', baseSha, headSha], signal);
   // Git removes the file once the history is complete.
   const shallow = existsSync(`${directory}/.git/shallow`)
     ? await readFile(`${directory}/.git/shallow`, 'utf8')
@@ -298,7 +297,7 @@ const incrementalStart = async (
   previousHeadSha: string,
   signal: AbortSignal
 ): Promise<string | undefined> => {
-  const yes = (args: string[]) => gitAnswersYes(directory, args, signal);
+  const yes = async (args: string[]) => (await gitUnlessNo(directory, args, signal)) !== undefined;
 
   const isProven = (sha: string) =>
     isMergeBaseProven(directory, baseSha, sha, signal).catch((error: unknown) => {
@@ -326,22 +325,14 @@ const incrementalStart = async (
     return previousHeadSha;
   }
 
-  try {
-    const tree = await git(
-      directory,
-      ['merge-tree', '--write-tree', '--no-messages', previousHeadSha, mergeBase],
-      signal
-    );
+  // Exit code 1 is a conflict.
+  const tree = await gitUnlessNo(
+    directory,
+    ['merge-tree', '--write-tree', '--no-messages', previousHeadSha, mergeBase],
+    signal
+  );
 
-    return tree.trim();
-  } catch (error) {
-    // Exit code 1 is a conflict.
-    if (error instanceof GitFailure && error.exitCode === 1) {
-      return undefined;
-    }
-
-    throw error;
-  }
+  return tree?.trim();
 };
 
 const assertTreeFits = async (
@@ -467,11 +458,7 @@ export class GitService implements OnModuleDestroy {
     }
   }
 
-  async diff(
-    directory: string,
-    baseSha: string,
-    headSha: string
-  ): Promise<{ text: string; facts: PreflightFacts; files: DiffFiles }> {
+  async diff(directory: string, baseSha: string, headSha: string): Promise<Diff> {
     assertValidShas(baseSha, headSha);
     // One limit for all the git steps together.
     const signal = AbortSignal.timeout(60_000);
@@ -485,7 +472,7 @@ export class GitService implements OnModuleDestroy {
     baseSha: string,
     headSha: string,
     previousHeadSha: string
-  ): Promise<{ text: string; facts: PreflightFacts; files: DiffFiles; isIncremental: boolean }> {
+  ): Promise<Diff & { isIncremental: boolean }> {
     assertValidShas(baseSha, headSha);
     assertValidPreviousHeadSha(previousHeadSha);
     // One limit for all the git steps together.
@@ -507,7 +494,7 @@ export class GitService implements OnModuleDestroy {
     baseSha: string,
     headSha: string,
     signal: AbortSignal
-  ): Promise<{ text: string; facts: PreflightFacts; files: DiffFiles }> {
+  ): Promise<Diff> {
     const range = [`${baseSha}...${headSha}`];
     const { text, facts } = await this.rangeDiff(directory, range, signal);
     // Always 3, so the lines a comment can point at do not change with the setting.
@@ -520,7 +507,7 @@ export class GitService implements OnModuleDestroy {
     directory: string,
     range: string[],
     signal: AbortSignal
-  ): Promise<{ text: string; facts: PreflightFacts }> {
+  ): Promise<Omit<Diff, 'files'>> {
     const { max_diff_bytes: byteLimit, context_lines: contextLines } = this.config.diff;
     const run = (args: string[], pathspecs?: string[]) =>
       this.runDiff(directory, range, args, signal, pathspecs);
