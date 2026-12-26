@@ -91,6 +91,22 @@ const reviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cu
   }
 }`;
 
+const dismissableReviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviews(first: 100, after: $cursor) { ${pageFields} nodes { id viewerDidAuthor state } }
+    }
+  }
+}`;
+
+const dismissMutation = `mutation ($reviewId: ID!, $message: String!) {
+  dismissPullRequestReview(input: { pullRequestReviewId: $reviewId, message: $message }) {
+    pullRequestReview { id }
+  }
+}`;
+
+type DismissableReview = Pick<SubmittedReview, 'state'> & { id: string; viewerDidAuthor: boolean };
+
 type ThreadClaim = Pick<
   Claim,
   'code' | 'severity' | 'title' | 'objection' | 'startLine' | 'endLine'
@@ -370,6 +386,35 @@ export class GitHubService {
     return this.setResolved('unresolveReviewThread', threadId);
   }
 
+  async dismissBlockingReviews(
+    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber'>,
+    message: string
+  ): Promise<void> {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const reviews = await this.listAllPages<
+      DismissableReview,
+      PullRequestPage<'reviews', DismissableReview>
+    >(
+      'list reviews to dismiss',
+      dismissableReviewsQuery,
+      { owner, name, number },
+      (data) => data?.repository?.pullRequest?.reviews
+    );
+    const blocking = reviews.filter(
+      ({ viewerDidAuthor, state }) => viewerDidAuthor && state === 'CHANGES_REQUESTED'
+    );
+
+    for (const { id } of blocking) {
+      await this.mutateUnlessRefused(
+        'dismissPullRequestReview',
+        dismissMutation,
+        { reviewId: id, message },
+        'pullRequestReview',
+        `review ${id}`
+      );
+    }
+  }
+
   private async readWriteAccess(repo: string, username: string): Promise<boolean> {
     const [owner, repoName] = repo.split('/');
 
@@ -386,17 +431,33 @@ export class GitHubService {
     }
   }
 
-  // A refusal must not stop the case, so it is a `false`, not an error.
   private async setResolved(mutation: string, threadId: string): Promise<boolean> {
+    return this.mutateUnlessRefused(
+      mutation,
+      `mutation ($threadId: ID!) { ${mutation}(input: { threadId: $threadId }) { thread { id } } }`,
+      { threadId },
+      'thread',
+      `thread ${threadId}`
+    );
+  }
+
+  // A refusal must not stop the case, so it is a `false`, not an error.
+  private async mutateUnlessRefused(
+    mutation: string,
+    query: string,
+    variables: Record<string, string>,
+    field: string,
+    target: string
+  ): Promise<boolean> {
     try {
-      const data = await this.query<Record<string, { thread?: unknown } | undefined>>(
+      const data = await this.query<Record<string, Record<string, unknown> | undefined>>(
         mutation,
-        `mutation ($threadId: ID!) { ${mutation}(input: { threadId: $threadId }) { thread { id } } }`,
-        { threadId }
+        query,
+        variables
       );
 
-      if (!data?.[mutation]?.thread) {
-        throw new RetryableError(`${mutation} returned no thread`);
+      if (!data?.[mutation]?.[field]) {
+        throw new RetryableError(`${mutation} returned no ${field}`);
       }
     } catch (error) {
       const reason = error instanceof GitHubError ? error.reason : undefined;
@@ -405,7 +466,7 @@ export class GitHubService {
         throw error;
       }
 
-      this.logger.warn(`${(error as Error).message}; thread ${threadId} stays as it is`);
+      this.logger.warn(`${(error as Error).message}; ${target} stays as it is`);
       return false;
     }
 

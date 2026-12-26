@@ -120,7 +120,7 @@ export interface FakeCouncil {
 export const mutatedThreads = ({ requests }: FakeCouncil['github']) =>
   requests
     .map(({ body }) => body as { query?: string; variables?: { threadId: string } } | undefined)
-    .filter((body) => body?.query?.startsWith('mutation'))
+    .filter((body) => /^mutation\b.*\b(un)?resolveReviewThread\(/s.test(body?.query ?? ''))
     .map((body) => body?.variables?.threadId);
 
 /** Runs `change` before GitHub gets each comment or review. `close` removes it. */
