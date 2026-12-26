@@ -17,7 +17,7 @@ export default {
   },
   modulePathIgnorePatterns: ['node_modules', '<rootDir>/build'],
   // Nest loads this in the app; specs that import only a DTO need it too.
-  setupFiles: ['reflect-metadata'],
+  setupFiles: ['reflect-metadata', '<rootDir>/test/helpers/stableStderr.ts'],
   testRegex: '.spec.ts$',
   // shortcut: every spec shares var/test.db, so they run one at a time; give each worker its own file when the suite gets slow.
   maxWorkers: 1,

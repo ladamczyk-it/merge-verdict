@@ -5,7 +5,21 @@ import { RetryableError } from '#src/common/retryable-error.js';
 
 import { buildBody, roleLabels } from './comment-body.js';
 import { GitHubError, toCouncilError } from './github-error.js';
+import {
+  commentThreadsQuery,
+  mainThreadQuery,
+  moreThreadCommentsQuery,
+  pageFields,
+  submittedReviewsQuery,
+} from './pull-request-comments.js';
 
+import type {
+  CommentThread,
+  ListedComment,
+  PullRequestComments,
+  SubmittedReview,
+  ThreadComment,
+} from './pull-request-comments.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 
 type CouncilCase = Pick<Case, 'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha'>;
@@ -14,7 +28,7 @@ type Anchor =
   | { type: 'file'; path: string };
 
 // REST calls the repository `repo`; the GraphQL queries here call it `name`.
-const pullRequestParameters = ({ repo, prNumber }: CouncilCase) => {
+const pullRequestParameters = ({ repo, prNumber }: Pick<CouncilCase, 'repo' | 'prNumber'>) => {
   const [owner, repoName] = repo.split('/');
 
   return { owner, repo: repoName, pull_number: prNumber };
@@ -37,19 +51,25 @@ interface Page<Node> {
   nodes: Node[];
 }
 
+type PullRequestPage<Field extends string, Node> = {
+  repository?: { pullRequest?: Partial<Record<Field, Page<Node>>> };
+};
+
+type ListedCommentThread = Omit<CommentThread, 'comments'> & { comments: Page<ThreadComment> };
+
 interface ListedThread {
   id: string;
   comments: Page<AuthoredBody>;
 }
 
-const authoredBodyFields = `pageInfo { hasNextPage endCursor }
+const authoredBodyFields = `${pageFields}
   nodes { fullDatabaseId body viewerDidAuthor }`;
 
 const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
+        ${pageFields}
         nodes { id comments(first: 100) { ${authoredBodyFields} } }
       }
     }
@@ -257,6 +277,55 @@ export class GitHubService {
     return markedReviewId;
   }
 
+  async readComments(pullRequest: {
+    repo: string;
+    prNumber: number;
+  }): Promise<PullRequestComments> {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const variables = { owner, name, number };
+    const listedThreads = await this.listAllPages<
+      ListedCommentThread,
+      PullRequestPage<'reviewThreads', ListedCommentThread>
+    >(
+      'list comment threads',
+      commentThreadsQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.reviewThreads
+    );
+    const threads: CommentThread[] = [];
+
+    for (const thread of listedThreads) {
+      const comments = await this.allComments(
+        'list more thread comments',
+        moreThreadCommentsQuery,
+        thread.id,
+        thread.comments
+      );
+      threads.push({ ...thread, comments });
+    }
+
+    const mainThread = await this.listAllPages<
+      ListedComment,
+      PullRequestPage<'comments', ListedComment>
+    >(
+      'list main comments',
+      mainThreadQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.comments
+    );
+    const reviews = await this.listAllPages<
+      SubmittedReview,
+      PullRequestPage<'reviews', SubmittedReview>
+    >(
+      'list submitted reviews',
+      submittedReviewsQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.reviews
+    );
+
+    return { threads, mainThread, reviews };
+  }
+
   async getToken(): Promise<string> {
     let auth: unknown;
 
@@ -433,53 +502,65 @@ export class GitHubService {
   // missed comment is posted twice; narrow it when large pull requests use up the rate limit.
   private async listThreads(councilCase: CouncilCase) {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
+    const listedThreads = await this.listAllPages<
+      ListedThread,
+      PullRequestPage<'reviewThreads', ListedThread>
+    >('list review threads', threadsQuery, { owner, name, number }, (data) => {
+      return data?.repository?.pullRequest?.reviewThreads;
+    });
     const threads: { id: string; comments: AuthoredBody[] }[] = [];
-    let cursor: string | undefined;
 
-    do {
-      const data = await this.query<{
-        repository?: { pullRequest?: { reviewThreads?: Page<ListedThread> } };
-      }>('list review threads', threadsQuery, { owner, name, number, cursor });
-      const page = data?.repository?.pullRequest?.reviewThreads;
-
-      if (!page) {
-        throw new RetryableError('list review threads returned no threads');
-      }
-
-      for (const { id, comments } of page.nodes) {
-        threads.push({ id, comments: await this.allComments(id, comments) });
-      }
-
-      cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
-    } while (cursor);
+    for (const { id, comments } of listedThreads) {
+      threads.push({
+        id,
+        comments: await this.allComments('list thread comments', commentsQuery, id, comments),
+      });
+    }
 
     return threads;
   }
 
-  private async allComments(threadId: string, first: Page<AuthoredBody>) {
-    const comments = [...first.nodes];
-    let { pageInfo } = first;
+  private async allComments<Node>(
+    operation: string,
+    query: string,
+    threadId: string,
+    first: Page<Node>
+  ) {
+    return this.listAllPages<Node, { node?: { comments?: Page<Node> } }>(
+      operation,
+      query,
+      { threadId },
+      (data) => data?.node?.comments,
+      first
+    );
+  }
 
-    while (pageInfo.hasNextPage) {
-      const data = await this.query<{ node?: { comments?: Page<AuthoredBody> } }>(
-        'list thread comments',
-        commentsQuery,
-        {
-          threadId,
-          cursor: pageInfo.endCursor,
-        }
-      );
-      const page = data?.node?.comments;
+  private async listAllPages<Node, Data>(
+    operation: string,
+    query: string,
+    variables: Record<string, unknown>,
+    findPage: (data: Data) => Page<Node> | undefined,
+    firstPage?: Page<Node>
+  ): Promise<Node[]> {
+    const nodes: Node[] = [];
+    let page = firstPage;
+    let cursor: string | undefined;
 
+    do {
       if (!page) {
-        throw new RetryableError('list thread comments returned no comments');
+        page = findPage(await this.query<Data>(operation, query, { ...variables, cursor }));
+
+        if (!page) {
+          throw new RetryableError(`${operation} returned no page`);
+        }
       }
 
-      comments.push(...page.nodes);
-      ({ pageInfo } = page);
-    }
+      nodes.push(...page.nodes);
+      cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
+      page = undefined;
+    } while (cursor);
 
-    return comments;
+    return nodes;
   }
 
   private async query<Data>(

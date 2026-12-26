@@ -75,3 +75,11 @@ _Avoid_: Rerun, restart
 **Supersede**:
 To end a running case because its pull request has moved on to another commit or base branch.
 _Avoid_: Cancel, replace
+
+**Stenographer**:
+The part of the council that turns what people and bots wrote on a pull request into records. It is code, not a role.
+_Avoid_: Role, summarizer
+
+**Record**:
+One comment by somebody whose comments count, cleaned and in a fixed shape. It is still untrusted.
+_Avoid_: Comment, transcript

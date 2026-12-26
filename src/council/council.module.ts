@@ -6,10 +6,11 @@ import { GitHubModule } from '#src/github/github.module.js';
 
 import { DocketService } from './docket.service.js';
 import { OrchestratorService } from './orchestrator.service.js';
+import { StenographerService } from './stenographer.service.js';
 
 @Module({
   imports: [AdaptersModule, GitModule, GitHubModule],
-  providers: [DocketService, OrchestratorService],
-  exports: [DocketService, OrchestratorService],
+  providers: [DocketService, OrchestratorService, StenographerService],
+  exports: [DocketService, OrchestratorService, StenographerService],
 })
 export class CouncilModule {}
