@@ -6,7 +6,7 @@ import type {
   CommentThread,
   SubmittedReview,
   ThreadComment,
-} from '../../src/github/pull-request-comments.js';
+} from '#src/github/pull-request-comments.js';
 
 /** A GitHub App login with a throwaway key. */
 export const appEnv = {

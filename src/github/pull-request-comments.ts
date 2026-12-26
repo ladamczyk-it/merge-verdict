@@ -42,7 +42,7 @@ export interface PullRequestComments {
   reviews: SubmittedReview[];
 }
 
-const pageFields = 'pageInfo { hasNextPage endCursor }';
+export const pageFields = 'pageInfo { hasNextPage endCursor }';
 const commentFields =
   'fullDatabaseId body viewerDidAuthor author { __typename login } createdAt updatedAt isMinimized';
 const threadCommentFields = `${pageFields} nodes { ${commentFields} originalCommit { oid } }`;

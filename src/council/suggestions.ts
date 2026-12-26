@@ -1,4 +1,5 @@
 import { marked, type Tokens } from 'marked';
+
 import { flagInvisible } from './untrusted-text.js';
 
 export type Suggestion = { code: string; isExact: boolean } | { code: null; note: string };

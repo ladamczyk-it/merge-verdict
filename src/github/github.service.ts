@@ -9,6 +9,7 @@ import {
   commentThreadsQuery,
   mainThreadQuery,
   moreThreadCommentsQuery,
+  pageFields,
   submittedReviewsQuery,
 } from './pull-request-comments.js';
 
@@ -57,14 +58,14 @@ interface ListedThread {
   comments: Page<AuthoredBody>;
 }
 
-const authoredBodyFields = `pageInfo { hasNextPage endCursor }
+const authoredBodyFields = `${pageFields}
   nodes { fullDatabaseId body viewerDidAuthor }`;
 
 const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
+        ${pageFields}
         nodes { id comments(first: 100) { ${authoredBodyFields} } }
       }
     }
