@@ -61,10 +61,12 @@ type ReviewedCase = Pick<Case, 'id' | 'repo' | 'prNumber'>;
 interface FinalReview {
   event: ReviewEvent;
   verdictSource: 'CONSENSUS' | 'JUDGE_RULING';
-  claims: Pick<
+  // The two follow-up columns are optional: only an old claim sets them.
+  claims: (Pick<
     Claim,
     'code' | 'status' | 'severity' | 'proposedSeverity' | 'githubRootCommentId'
-  >[];
+  > &
+    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly'>>)[];
   scope: ReviewScope;
   summary: string;
 }
@@ -103,19 +105,36 @@ export function followUpText(
   ].join('\n\n');
 }
 
-const openClaimsLine = (councilCase: ReviewedCase, claims: FinalReview['claims']) => {
-  const open = claims.filter(({ status }) => isStillOpen(status));
-  const names = open.map(({ code, severity, githubRootCommentId: commentId }) => {
+const linkedClaimsLine = (
+  label: string,
+  councilCase: ReviewedCase,
+  claims: FinalReview['claims']
+) => {
+  const names = claims.map(({ code, severity, githubRootCommentId: commentId }) => {
     const name = `${code} ${severity}`;
 
     return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
   });
 
-  return open.length > 0 && `Still open: ${open.length} (${names.join(', ')})`;
+  return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
+};
+
+const isFixed = ({ status, followUpStatus, isFixOnly }: FinalReview['claims'][number]) =>
+  followUpStatus === 'FIXED' || (isFixOnly === true && isDropped(status));
+
+const isDuplicate = ({ followUpStatus }: FinalReview['claims'][number]) =>
+  followUpStatus === 'DUPLICATE';
+
+const duplicatesLine = (claims: FinalReview['claims']) => {
+  const count = claims.filter(isDuplicate).length;
+
+  return count > 0 && `Duplicate threads resolved: ${count}`;
 };
 
 const droppedClaimsLine = (claims: FinalReview['claims']) => {
-  const dropped = claims.filter(({ status }) => isDropped(status));
+  const dropped = claims.filter(
+    (claim) => isDropped(claim.status) && !isFixed(claim) && !isDuplicate(claim)
+  );
   const downgraded = dropped.filter(({ proposedSeverity }) => proposedSeverity !== null).length;
   const note = downgraded > 0 ? `, of which downgraded: ${downgraded}` : '';
 
@@ -160,7 +179,13 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
   const { event, verdictSource, claims, scope, summary } = review;
   const lines = [
     verdictSource === 'JUDGE_RULING' ? "Decided by the judge's ruling" : 'Decided by consensus',
-    openClaimsLine(councilCase, claims),
+    linkedClaimsLine(
+      'Still open',
+      councilCase,
+      claims.filter(({ status }) => isStillOpen(status))
+    ),
+    linkedClaimsLine('Fixed', councilCase, claims.filter(isFixed)),
+    duplicatesLine(claims),
     droppedClaimsLine(claims),
     scope.coverage.full + scope.coverage.partial === 0 && 'No file could be reviewed',
     unreviewedFilesLine(scope.coverage),

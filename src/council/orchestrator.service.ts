@@ -300,6 +300,15 @@ export class OrchestratorService {
     });
     const reviewId = await this.github.submitReview(loaded, event, body);
 
+    // Before the case closes, so a failed dismissal is tried again by the next run.
+    if (event === 'COMMENT') {
+      if (!(await this.renew(loaded, 'JUDGE'))) {
+        return;
+      }
+
+      await this.github.dismissBlockingReviews(loaded, `Superseded by Case ${loaded.id}`);
+    }
+
     if (!(await this.docket.closeCase(loaded.id, event, reviewId))) {
       this.logger.log(`case ${loaded.id} was over before its review was saved`);
     }
