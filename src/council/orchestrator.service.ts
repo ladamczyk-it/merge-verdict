@@ -1,25 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { RunnerService } from '#src/adapters/runner.service.js';
+import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import { CouncilConfig, SEVERITIES } from '#src/config/council-config.dto.js';
-import { canAnchor } from '#src/git/diff-lines.js';
+import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { GitService } from '#src/git/git.service.js';
 import { GitHubService, type ReviewEvent } from '#src/github/github.service.js';
 
+import { carryClaims, type CarriedClaim } from './carried-claims.js';
 import { DocketService, type CompletedTurn, type LoadedCase } from './docket.service.js';
 import {
   checkAnsweredCodes,
   checkClaimFiles,
   checkClaimLines,
+  checkFollowUps,
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
 import { finalReviewText, noticeText, replyText } from './comments.js';
+import { firstTurnRows } from './first-turn.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 import {
   askedClaims,
-  claimLimit,
   decideVerdict,
   ignoredFileLimit,
   isDropped,
@@ -38,9 +40,6 @@ type Diff = Awaited<ReturnType<GitService['diff']>>;
 interface Clone extends Diff {
   path: string;
 }
-
-const severityRank = (severity: string): number =>
-  (SEVERITIES as readonly string[]).indexOf(severity);
 
 // What the checked answer of a later turn holds, whichever role wrote it.
 interface Answer {
@@ -212,8 +211,10 @@ export class OrchestratorService {
 
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
-    // Before turn 1 the saved `nextRole` may come from a failed run that saw another diff.
-    const opener = clone.text === '' ? 'JUDGE' : 'PROSECUTOR';
+    // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
+    const oldClaims =
+      loaded.currentTurn === 0 ? carryClaims(await this.docket.loadHistory(loaded)) : [];
+    const opener = clone.text === '' && oldClaims.length === 0 ? 'JUDGE' : 'PROSECUTOR';
     const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
@@ -230,7 +231,7 @@ export class OrchestratorService {
     }
 
     if (turn === 1) {
-      return this.claimsTurn(loaded, clone, next);
+      return this.claimsTurn(loaded, clone, oldClaims, next);
     }
 
     if (role === 'ATTORNEY') {
@@ -301,8 +302,13 @@ export class OrchestratorService {
   ): Promise<void> {
     checkAsked(claims, 'ATTORNEY', responses);
 
-    for (const { code, citation, proposedSeverity } of responses) {
-      const severity = claims.find((claim) => claim.code === code)?.severity ?? '';
+    for (const { code, status, citation, proposedSeverity } of responses) {
+      // `checkAsked` passed, so the claim exists.
+      const { severity, isFixOnly } = claims.find((claim) => claim.code === code)!;
+
+      if (isFixOnly && status === 'MITIGATED') {
+        throw new RetryableError(`${code} is disputed only on whether it is fixed`);
+      }
 
       if (proposedSeverity) {
         checkProposedSeverity(severity, proposedSeverity, this.config.block_on_severities);
@@ -382,44 +388,25 @@ export class OrchestratorService {
   private async claimsTurn(
     loaded: LoadedCase,
     clone: Clone,
+    oldClaims: CarriedClaim[],
     next: (claims: { status: ClaimStatus }[]) => RoleType
   ): Promise<boolean> {
-    const { facts, text } = clone;
-    const answer = await this.runner.run('claims', claimsPrompt(loaded, facts, text), clone.path);
+    const { facts, text, files } = clone;
+    const prompt = claimsPrompt(loaded, facts, text, oldClaims);
+    const answer = await this.runner.run('claims', prompt, clone.path);
+    checkFollowUps(
+      oldClaims.map(({ code }) => code),
+      answer.followUps
+    );
     checkClaimFiles(answer.claims, text);
     checkClaimLines(answer.claims);
-    const sorted = answer.claims.toSorted(
-      (first, second) => severityRank(first.severity) - severityRank(second.severity)
-    );
-    const newClaims = sorted.slice(0, claimLimit).map((claim, index) => {
-      const startLine = claim.startLine ?? null;
-      const endLine = claim.endLine ?? startLine;
-
-      return {
-        code: `C${index + 1}`,
-        filePath: claim.file,
-        startLine,
-        endLine,
-        subjectType:
-          startLine !== null && canAnchor(clone.files, claim.file, startLine, endLine ?? startLine)
-            ? 'line'
-            : 'file',
-        severity: claim.severity,
-        title: claim.title,
-        objection: claim.objection,
-      };
-    });
-    const scope = scopeOf(
-      facts,
-      sorted.slice(claimLimit).map(({ severity }) => severity)
-    );
-    const openClaims = newClaims.map(() => ({ status: 'OPEN' as const }));
+    const { newClaims, droppedSeverities } = firstTurnRows(answer, oldClaims, files);
 
     return this.save(loaded.id, {
       turn: 1,
       role: 'PROSECUTOR',
-      nextRole: next(openClaims),
-      payload: { ...answer, scope },
+      nextRole: next(newClaims),
+      payload: { ...answer, scope: scopeOf(facts, droppedSeverities) },
       newClaims,
     });
   }
