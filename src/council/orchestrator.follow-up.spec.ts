@@ -1,12 +1,15 @@
 import { RetryableError } from '#src/common/retryable-error.js';
 
 import {
+  addEarlierCase,
+  answerOld,
   claim,
   claimsAnswer,
   defense,
   facts,
   fakeCouncil,
   verdict,
+  type EarlierClaim,
 } from '../../test/helpers/fakeCouncil.js';
 
 import type { CaseStatus, ClaimStatus } from '#generated/prisma/enums.js';
@@ -23,50 +26,8 @@ afterEach(async () => {
 
 const tasks = () => council.calls.map(({ task }) => task);
 
-const threadOf = (code: string) => ({
-  githubThreadId: `old-${code}`,
-  rootCommentId: code.slice(1),
-});
-
-/** An earlier case whose claims were all posted, each in a thread GitHub still has. */
-const earlierCase = async (
-  status: CaseStatus,
-  ...claims: [code: string, status: ClaimStatus, severity?: string][]
-) => {
-  const rows = claims.map(([code, claimStatus, severity = 'WARNING']) => {
-    const { githubThreadId, rootCommentId } = threadOf(code);
-    council.github.threads.push({
-      id: githubThreadId,
-      comments: [{ fullDatabaseId: rootCommentId, body: code, viewerDidAuthor: true }],
-    });
-
-    return {
-      code,
-      status: claimStatus,
-      severity,
-      filePath: 'src/a.ts',
-      startLine: 3,
-      endLine: 4,
-      subjectType: 'line',
-      title: `Old ${code}`,
-      objection: `Old ${code} is wrong.`,
-      githubThreadId,
-      githubRootCommentId: BigInt(rootCommentId),
-    };
-  });
-  const scope = { coverage: facts.coverage, ignoredFiles: [], droppedSeverities: [] };
-
-  return council.createCase({
-    status,
-    claims: { create: rows },
-    events: { create: { turn: 1, role: 'PROSECUTOR', payload: { claims: [], scope } } },
-  });
-};
-
-const answerOld = (followUps: [code: string, status: string][], ...claims: object[]) => ({
-  followUps: followUps.map(([code, status]) => ({ code, status, reason: `${code}: ${status}.` })),
-  ...claimsAnswer(...claims),
-});
+const earlierCase = (status: CaseStatus, ...claims: EarlierClaim[]) =>
+  addEarlierCase(council, status, ...claims);
 
 const savedClaims = async (id: number) => (await council.docket.load(id))?.claims;
 

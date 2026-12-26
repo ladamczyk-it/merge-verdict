@@ -14,6 +14,7 @@ import { PrismaService } from '#src/prisma/prisma.service.js';
 import { appEnv, fakeGitHub, isTokenPath } from './fakeGitHub.js';
 
 import type { Prisma } from '#generated/prisma/client.js';
+import type { CaseStatus, ClaimStatus } from '#generated/prisma/enums.js';
 import type { RunnerService } from '#src/adapters/runner.service.js';
 import type { CouncilConfig } from '#src/config/council-config.dto.js';
 import type { GitService } from '#src/git/git.service.js';
@@ -88,6 +89,56 @@ export const verdict = (summary: string, ...rulings: [code: string, status: stri
   verdicts: rulings.map(([code, status]) => ({ code, status, rationale: `${code}: ${status}.` })),
   summary,
 });
+
+export const answerOld = (followUps: [code: string, status: string][], ...claims: object[]) => ({
+  followUps: followUps.map(([code, status]) => ({ code, status, reason: `${code}: ${status}.` })),
+  ...claimsAnswer(...claims),
+});
+
+export type EarlierClaim = [
+  code: string,
+  status: ClaimStatus,
+  severity?: string,
+  fields?: { isCouncilThread?: boolean },
+];
+
+/** An earlier case whose claims were all posted, each in a thread `old-<code>` GitHub still has. */
+export const addEarlierCase = async (
+  { github, createCase }: FakeCouncil,
+  status: CaseStatus,
+  ...claims: EarlierClaim[]
+) => {
+  const rows = claims.map(([code, claimStatus, severity = 'WARNING', fields]) => {
+    const githubThreadId = `old-${code}`;
+    const rootCommentId = code.slice(1);
+    github.threads.push({
+      id: githubThreadId,
+      comments: [{ fullDatabaseId: rootCommentId, body: code, viewerDidAuthor: true }],
+    });
+
+    return {
+      code,
+      status: claimStatus,
+      severity,
+      filePath: 'src/a.ts',
+      startLine: 3,
+      endLine: 4,
+      subjectType: 'line',
+      title: `Old ${code}`,
+      objection: `Old ${code} is wrong.`,
+      githubThreadId,
+      githubRootCommentId: BigInt(rootCommentId),
+      ...fields,
+    };
+  });
+  const scope = { coverage: facts.coverage, ignoredFiles: [], droppedSeverities: [] };
+
+  return createCase({
+    status,
+    claims: { create: rows },
+    events: { create: { turn: 1, role: 'PROSECUTOR', payload: { claims: [], scope } } },
+  });
+};
 
 interface RunnerCall {
   task: string;

@@ -8,7 +8,7 @@ import {
   isStillOpen,
   type ReviewScope,
 } from './transitions.js';
-import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
+import type { ClaimStatus, FollowUpStatus, RoleType } from '#generated/prisma/enums.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 import type { ReviewEvent } from '#src/github/github.service.js';
 
@@ -75,14 +75,40 @@ const headlines: Record<ReviewEvent, string> = {
   COMMENT: 'Reviewed by the Council without approval',
 };
 
-const openClaimsLine = ({ repo, prNumber }: ReviewedCase, claims: FinalReview['claims']) => {
+const commentUrl = ({ repo, prNumber }: ReviewedCase, commentId: bigint) =>
+  `https://github.com/${repo}/pull/${prNumber}#discussion_r${commentId}`;
+
+const followUpWords: Record<FollowUpStatus, string> = {
+  FIXED: 'FIXED',
+  NOT_FIXED: 'NOT FIXED',
+  CANT_TELL: "CAN'T TELL",
+  DUPLICATE: 'DUPLICATE',
+};
+
+/** The prosecutor's reply in the thread of an old claim; `original` is what it duplicates. */
+export function followUpText(
+  councilCase: ReviewedCase,
+  { code, status, reason }: { code: string; status: FollowUpStatus; reason: string },
+  original?: Pick<Claim, 'code' | 'githubRootCommentId'>
+): string {
+  const commentId = original?.githubRootCommentId;
+
+  return [
+    roleLabels.PROSECUTOR,
+    `**${code}: ${followUpWords[status]}** (Case ${councilCase.id})`,
+    reason,
+    ...(commentId
+      ? [`Duplicate of [${original.code}](${commentUrl(councilCase, commentId)})`]
+      : []),
+  ].join('\n\n');
+}
+
+const openClaimsLine = (councilCase: ReviewedCase, claims: FinalReview['claims']) => {
   const open = claims.filter(({ status }) => isStillOpen(status));
   const names = open.map(({ code, severity, githubRootCommentId: commentId }) => {
     const name = `${code} ${severity}`;
 
-    return commentId === null
-      ? name
-      : `[${name}](https://github.com/${repo}/pull/${prNumber}#discussion_r${commentId})`;
+    return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
   });
 
   return open.length > 0 && `Still open: ${open.length} (${names.join(', ')})`;

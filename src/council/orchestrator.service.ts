@@ -7,8 +7,13 @@ import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { GitService } from '#src/git/git.service.js';
 import { GitHubService, type ReviewEvent } from '#src/github/github.service.js';
 
-import { carryClaims, type CarriedClaim } from './carried-claims.js';
-import { DocketService, type CompletedTurn, type LoadedCase } from './docket.service.js';
+import { carryClaims, unresolvedDrops, type CarriedClaim } from './carried-claims.js';
+import {
+  DocketService,
+  type CaseHistory,
+  type CompletedTurn,
+  type LoadedCase,
+} from './docket.service.js';
 import {
   checkAnsweredCodes,
   checkClaimFiles,
@@ -17,7 +22,7 @@ import {
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
-import { finalReviewText, noticeText, replyText } from './comments.js';
+import { finalReviewText, followUpText, noticeText, replyText } from './comments.js';
 import { firstTurnRows } from './first-turn.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 import {
@@ -33,6 +38,7 @@ import type { CaseEvent, Claim } from '#generated/prisma/client.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { AttorneyResponseDto } from '#src/adapters/dto/attorney-response.dto.js';
 import type { JudgeVerdictDto } from '#src/adapters/dto/judge-verdict.dto.js';
+import type { ProsecutorClaimsDto } from '#src/adapters/dto/prosecutor-claims.dto.js';
 import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
 
 type Diff = Awaited<ReturnType<GitService['diff']>>;
@@ -212,13 +218,17 @@ export class OrchestratorService {
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
     // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
-    const oldClaims =
-      loaded.currentTurn === 0 ? carryClaims(await this.docket.loadHistory(loaded)) : [];
+    const history = loaded.currentTurn === 0 ? await this.docket.loadHistory(loaded) : undefined;
+    const oldClaims = history ? carryClaims(history) : [];
     const opener = clone.text === '' && oldClaims.length === 0 ? 'JUDGE' : 'PROSECUTOR';
     const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
     if (!(await this.renew(loaded, role))) {
+      return false;
+    }
+
+    if (history && !(await this.resolveDrops(loaded, history, role))) {
       return false;
     }
 
@@ -349,17 +359,41 @@ export class OrchestratorService {
     return true;
   }
 
+  /** Turn 1: a new claim gets a thread, an old one a reply in the thread it has. */
   private async openThreads(loaded: LoadedCase): Promise<boolean> {
-    for (const claim of loaded.claims.filter(({ githubThreadId }) => githubThreadId === null)) {
+    const unposted = loaded.claims.filter(
+      ({ githubThreadId, isExistingThread }) => githubThreadId === null || isExistingThread
+    );
+
+    for (const claim of unposted) {
       if (!(await this.renew(loaded, loaded.nextRole))) {
         return false;
       }
 
-      const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
-      await this.docket.saveThread(claim.id, thread);
+      if (claim.isExistingThread) {
+        await this.publishFollowUp(loaded, claim);
+      } else {
+        const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
+        await this.docket.saveThread(claim.id, thread);
+      }
     }
 
     return true;
+  }
+
+  private async publishFollowUp(loaded: LoadedCase, claim: Claim): Promise<void> {
+    // The answer was checked before it was saved, and every old claim has one.
+    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
+    const followUp = followUps!.find(({ code }) => code === claim.code)!;
+    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+
+    await this.github.reply(loaded, claim, 1, followUpText(loaded, followUp, original));
+
+    if (isDropped(claim.status)) {
+      await this.resolveThreadOf(claim);
+    } else if (claim.isCouncilThread) {
+      await this.github.reopenThread(claim.githubThreadId!);
+    }
   }
 
   private async publishAnswer(
@@ -370,12 +404,43 @@ export class OrchestratorService {
   ): Promise<void> {
     await this.github.reply(loaded, claim, turn, replyText(role, answer));
 
-    if (!isDropped(claim.status) || claim.isThreadResolved || !claim.githubThreadId) {
-      return;
+    if (isDropped(claim.status)) {
+      await this.resolveThreadOf(claim);
+    }
+  }
+
+  /** Leaves a thread that somebody else started. */
+  private async resolveThreadOf({
+    id,
+    githubThreadId,
+    isCouncilThread,
+    isThreadResolved,
+  }: Claim): Promise<void> {
+    if (isCouncilThread && !isThreadResolved && githubThreadId) {
+      await this.resolveAndMark(id, githubThreadId);
+    }
+  }
+
+  /** The claims an earlier case dropped but was cut off before resolving. */
+  private async resolveDrops(
+    loaded: LoadedCase,
+    history: CaseHistory,
+    role: RoleType
+  ): Promise<boolean> {
+    for (const { claimId, threadId } of unresolvedDrops(history)) {
+      if (!(await this.renew(loaded, role))) {
+        return false;
+      }
+
+      await this.resolveAndMark(claimId, threadId);
     }
 
-    if (await this.github.resolveThread(claim.githubThreadId)) {
-      await this.docket.markThreadResolved(claim.id);
+    return true;
+  }
+
+  private async resolveAndMark(claimId: number, threadId: string): Promise<void> {
+    if (await this.github.resolveThread(threadId)) {
+      await this.docket.markThreadResolved(claimId);
     }
   }
 
