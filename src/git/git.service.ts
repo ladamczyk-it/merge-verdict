@@ -22,6 +22,7 @@ interface CheckoutTarget {
   prNumber: number;
   baseSha: string;
   headSha: string;
+  previousHeadSha?: string;
   token: string;
 }
 
@@ -29,6 +30,7 @@ const clonesRoot = '/tmp/pr-council';
 // shortcut: fixed limits on what a checkout expands; make them config when a real repository hits one.
 const maximumTreeEntries = 100_000;
 const maximumTreeBytes = 1024 ** 3;
+const deepeningSteps = [200, 1000, 5000];
 const gitSettings = [
   'core.symlinks=false',
   'core.hooksPath=/dev/null',
@@ -56,12 +58,16 @@ const assertValidShas = (baseSha: string, headSha: string): void => {
   }
 };
 
-const assertValidTarget = ({ repo, baseSha, headSha }: CheckoutTarget): void => {
+const assertValidTarget = ({ repo, baseSha, headSha, previousHeadSha }: CheckoutTarget): void => {
   if (!repoPattern.test(repo)) {
     throw new Error(`invalid repository name: ${JSON.stringify(repo)}`);
   }
 
   assertValidShas(baseSha, headSha);
+
+  if (previousHeadSha !== undefined && !shaPattern.test(previousHeadSha)) {
+    throw new Error('previousHeadSha must be 40 lowercase hex characters');
+  }
 };
 
 // Only the key's URL gets the header, so no other host sees the token.
@@ -221,6 +227,49 @@ const isMergeBaseProven = async (
   return !newer.split('\n').some((commit) => cutAt.has(commit));
 };
 
+// Never ends the case for what GitHub no longer has or cannot relate: the diff falls back.
+const fetchEarlierHead = async (
+  fetch: (depth: string, ...refs: string[]) => Promise<string>,
+  directory: string,
+  baseSha: string,
+  headSha: string,
+  previousHeadSha: string,
+  signal: AbortSignal
+): Promise<void> => {
+  let depth = 50;
+  try {
+    await fetch(`--depth=${depth}`, previousHeadSha);
+  } catch (error) {
+    if (error instanceof GitFailure && error.message.includes('not our ref')) {
+      return;
+    }
+
+    throw error;
+  }
+
+  const deepenings = [...deepeningSteps];
+  try {
+    while (!(
+      (await isMergeBaseProven(directory, previousHeadSha, headSha, signal)) &&
+      (await isMergeBaseProven(directory, baseSha, previousHeadSha, signal))
+    )) {
+      const commits = deepenings.shift();
+      if (!commits) {
+        return;
+      }
+
+      // Not --deepen: it adds nothing behind a commit that no ref reaches, as after a force push.
+      depth += commits;
+      await fetch(`--depth=${depth}`, baseSha, headSha, previousHeadSha);
+    }
+  } catch (error) {
+    // No shared history ends a case for the base, but not for the earlier head.
+    if (!(error instanceof UnreviewableError)) {
+      throw error;
+    }
+  }
+};
+
 const assertTreeFits = async (
   directory: string,
   headSha: string,
@@ -286,7 +335,7 @@ export class GitService implements OnModuleDestroy {
       await mkdir(`${directory}/.git/info`, { recursive: true });
       await writeFile(
         `${directory}/.git/info/attributes`,
-        '* !diff !text !eol !ident !filter !working-tree-encoding\n'
+        '* !diff !merge !text !eol !ident !filter !working-tree-encoding\n'
       );
       const clone = directory;
       const fetch = (depth: string, ...refs: string[]) =>
@@ -308,7 +357,7 @@ export class GitService implements OnModuleDestroy {
       await git(directory, ['cat-file', '-e', headSha], signal).catch(() =>
         fetch('--depth=50', headSha)
       );
-      const deepenings = [200, 1000, 5000];
+      const deepenings = [...deepeningSteps];
       while (!(await isMergeBaseProven(directory, baseSha, headSha, signal))) {
         const commits = deepenings.shift();
         if (!commits) {
@@ -316,6 +365,9 @@ export class GitService implements OnModuleDestroy {
         }
 
         await fetch(`--deepen=${commits}`, baseSha, headSha);
+      }
+      if (target.previousHeadSha !== undefined) {
+        await fetchEarlierHead(fetch, clone, baseSha, headSha, target.previousHeadSha, signal);
       }
       await assertTreeFits(directory, headSha, signal);
       await git(directory, ['checkout', '--detach', headSha], signal);
