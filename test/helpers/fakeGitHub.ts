@@ -143,8 +143,12 @@ export const fakeGitHub = () => {
       return { node: { comments: commentPage(thread?.comments ?? [], cursor) } };
     }
 
-    if (!query.includes('reviewThreads(')) {
+    if (/pullRequest\([^)]*\)\s*\{\s*comments\(/.test(query)) {
       return { repository: { pullRequest: { comments: page(mainThread, cursor) } } };
+    }
+
+    if (!query.includes('reviewThreads(')) {
+      throw new Error(`fakeGitHub has no answer for ${query}`);
     }
 
     const { pageInfo, nodes } = page(threads, cursor);

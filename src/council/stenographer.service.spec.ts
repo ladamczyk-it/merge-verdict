@@ -174,8 +174,8 @@ describe('who is asked for', () => {
 
 describe('a failed permission request', () => {
   let printed: jest.Spied<typeof stderr.write>;
-  const requestFailed = [
-    [`GET /repos/acme/shop/collaborators/octocat/permission - # with id UNKNOWN in #ms`],
+  const requestFailed = (status: string) => [
+    [`GET /repos/acme/shop/collaborators/octocat/permission - ${status} with id UNKNOWN in #ms`],
   ];
 
   beforeEach(() => {
@@ -194,7 +194,7 @@ describe('a failed permission request', () => {
     const { mainThread } = await read();
 
     expect(mainThread).toStrictEqual([record('2', 'hubot')]);
-    expect(printed.mock.calls).toStrictEqual(requestFailed);
+    expect(printed.mock.calls).toStrictEqual(requestFailed('four-zero-four'));
   });
 
   it("rejects with the 'refused' error after a 403", async () => {
@@ -205,7 +205,7 @@ describe('a failed permission request', () => {
 
     await expect(reading).rejects.toThrow(GitHubError);
     await expect(reading).rejects.toMatchObject({ reason: 'refused' });
-    expect(printed.mock.calls).toStrictEqual(requestFailed);
+    expect(printed.mock.calls).toStrictEqual(requestFailed('four-zero-three'));
   });
 
   it('rejects with RetryableError after a 500', async () => {
@@ -213,7 +213,7 @@ describe('a failed permission request', () => {
     github.permissionAnswers.push(refusal(500));
 
     await expect(read()).rejects.toThrow(RetryableError);
-    expect(printed.mock.calls).toStrictEqual(requestFailed);
+    expect(printed.mock.calls).toStrictEqual(requestFailed('five-zero-zero'));
   });
 });
 

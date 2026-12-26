@@ -16,12 +16,27 @@ afterEach(() => {
 });
 
 describe('console.error under Jest', () => {
-  it('writes request lines that differ only in status and duration identically', () => {
-    console.error('POST /repos/acme/shop/pulls/7/comments - 422 with id C0DE:1F2A:9B in 0ms');
-    console.error('POST /repos/acme/shop/pulls/7/comments - 403 with id C0DE:1F2A:9B in 14ms');
+  const failed = (status: number, ms: number) =>
+    `POST /repos/acme/shop/pulls/7/comments - ${status} with id C0DE:1F2A:9B in ${ms}ms`;
+  const rewritten = (status: string) =>
+    `POST /repos/acme/shop/pulls/7/comments - ${status} with id C0DE:1F2A:9B in #ms`;
 
-    const line = 'POST /repos/acme/shop/pulls/7/comments - # with id C0DE:1F2A:9B in #ms';
+  it('writes request lines that differ only in duration identically', () => {
+    console.error(failed(403, 0));
+    console.error(failed(403, 14));
+
+    const line = rewritten('four-zero-three');
     expect(write.mock.calls).toStrictEqual([[line], [line]]);
+  });
+
+  it('keeps request lines that differ in status apart, without digits', () => {
+    console.error(failed(403, 4));
+    console.error(failed(500, 4));
+
+    expect(write.mock.calls).toStrictEqual([
+      [rewritten('four-zero-three')],
+      [rewritten('five-zero-zero')],
+    ]);
   });
 
   const line = 'GET /repos/acme/shop - 403 with id UNKNOWN in 4ms';
@@ -52,6 +67,8 @@ describe('a failed Octokit request', () => {
 
     await expect(octokit.request('GET /repos/acme/shop')).rejects.toMatchObject({ status: 422 });
 
-    expect(write.mock.calls).toStrictEqual([['GET /repos/acme/shop - # with id UNKNOWN in #ms']]);
+    expect(write.mock.calls).toStrictEqual([
+      ['GET /repos/acme/shop - four-two-two with id UNKNOWN in #ms'],
+    ]);
   });
 });
