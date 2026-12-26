@@ -1,5 +1,5 @@
 import { RetryableError } from '#src/common/retryable-error.js';
-import { parseDiff } from '#src/git/diff-lines.js';
+import { parseDiff, type DiffFiles } from '#src/git/diff-lines.js';
 
 import { allowedDowngrades } from './transitions.js';
 
@@ -38,9 +38,14 @@ export function checkFollowUps(
   }
 }
 
-export function checkClaimFiles(claims: { file: string }[], diffText: string): void {
+// GitHub refuses a comment on a file the whole diff lacks, even one the incremental diff shows.
+export function checkClaimFiles(
+  claims: { file: string }[],
+  diffText: string,
+  wholeFiles: DiffFiles
+): void {
   const files = parseDiff(diffText);
-  const unknown = claims.find(({ file }) => !files.has(file));
+  const unknown = claims.find(({ file }) => !files.has(file) || !wholeFiles.has(file));
 
   if (unknown) {
     throw new RetryableError(

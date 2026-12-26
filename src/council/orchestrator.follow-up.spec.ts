@@ -176,6 +176,12 @@ describe('turn 1 with old claims', () => {
 describe('turn 1 on an empty diff', () => {
   beforeEach(() => {
     council.git.diff.mockResolvedValue({ text: '', facts, files: new Map() });
+    council.git.diffFollowUp.mockResolvedValue({
+      text: '',
+      facts,
+      files: new Map(),
+      isIncremental: true,
+    });
   });
 
   it('is opened by the prosecutor when there is an old claim', async () => {
