@@ -3,10 +3,16 @@ import { randomBytes } from 'node:crypto';
 const htmlComments = /<!--(?:[\s\S]*?(-->)|[\s\S]*$)/g;
 const invisibleRuns = /(?:(?![\t\n\r])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}])+/gu;
 
+export function flagInvisible(text: string): string {
+  return text.replace(invisibleRuns, (run) => `[${[...run].length} invisible characters]`);
+}
+
 export function cleanText(text: string, maximumLength: number): string {
-  const cleaned = text
-    .replace(htmlComments, (_comment, end?: string) => (end ? '' : '[unclosed comment removed]'))
-    .replace(invisibleRuns, (run) => `[${[...run].length} invisible characters]`);
+  const cleaned = flagInvisible(
+    text.replace(htmlComments, (_comment, end?: string) =>
+      end ? '' : '[unclosed comment removed]'
+    )
+  );
 
   if (cleaned.length <= maximumLength) {
     return cleaned;
