@@ -222,6 +222,60 @@ describe('real GitHub', () => {
     });
   });
 
+  const listReviews = () => octokit.paginate(octokit.rest.pulls.listReviews, pull);
+
+  let blockingReviewId: number;
+
+  // Fails if GitHub lets a later COMMENT review lift the REQUEST_CHANGES of the same author.
+  it('keeps the block after a later comment review', async () => {
+    blockingReviewId = Number(
+      await service.submitReview(
+        { ...councilCase, id: 2 },
+        'REQUEST_CHANGES',
+        'manual check: blocking review'
+      )
+    );
+    const commentReviewId = Number(
+      await service.submitReview(
+        { ...councilCase, id: 3 },
+        'COMMENT',
+        'manual check: later comment review'
+      )
+    );
+
+    const reviews = await listReviews();
+    const seen = reviews
+      .filter(({ id }) => id === blockingReviewId || id === commentReviewId)
+      .map(({ id, state }) => ({ id, state }));
+    print('reviews after the comment review', seen);
+
+    expect(seen).toStrictEqual([
+      { id: blockingReviewId, state: 'CHANGES_REQUESTED' },
+      { id: commentReviewId, state: 'COMMENTED' },
+    ]);
+  });
+
+  // Fails if GitHub refuses the App the dismissal of its own review: the service only warns.
+  it('dismisses its own blocking review', async () => {
+    await service.dismissBlockingReviews(councilCase, 'manual check: dismissed');
+
+    const reviews = await listReviews();
+    const seen = reviews.find(({ id }) => id === blockingReviewId);
+    print('review after the dismissal', { id: seen?.id, state: seen?.state });
+
+    expect(seen?.state).toBe('DISMISSED');
+  });
+
+  // Fails if GitHub answers the reopening of an open thread with an error that the service throws.
+  it('reopens a thread that is already open', async () => {
+    const { threadId } = await open('C3', 'A thread that nobody resolved.');
+
+    const reopened = await service.reopenThread(threadId);
+    print('reopen of an open thread', reopened);
+
+    expect(reopened).toStrictEqual(expect.any(Boolean));
+  });
+
   it('accepts a reply after the root comment was deleted', async () => {
     await octokit.rest.pulls.deleteReviewComment({
       ...pull,
