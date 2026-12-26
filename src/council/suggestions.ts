@@ -1,7 +1,7 @@
 import { marked, type Tokens } from 'marked';
 import { flagInvisible } from './untrusted-text.js';
 
-type Suggestion = { code: string; isExact: boolean } | { code: null; note: string };
+export type Suggestion = { code: string; isExact: boolean } | { code: null; note: string };
 
 const maximumCodeLength = 10_000;
 
