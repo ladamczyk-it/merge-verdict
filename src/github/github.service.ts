@@ -5,7 +5,20 @@ import { RetryableError } from '#src/common/retryable-error.js';
 
 import { buildBody, roleLabels } from './comment-body.js';
 import { GitHubError, toCouncilError } from './github-error.js';
+import {
+  commentThreadsQuery,
+  mainThreadQuery,
+  moreThreadCommentsQuery,
+  submittedReviewsQuery,
+} from './pull-request-comments.js';
 
+import type {
+  CommentThread,
+  ListedComment,
+  PullRequestComments,
+  SubmittedReview,
+  ThreadComment,
+} from './pull-request-comments.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 
 type CouncilCase = Pick<Case, 'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha'>;
@@ -14,7 +27,7 @@ type Anchor =
   | { type: 'file'; path: string };
 
 // REST calls the repository `repo`; the GraphQL queries here call it `name`.
-const pullRequestParameters = ({ repo, prNumber }: CouncilCase) => {
+const pullRequestParameters = ({ repo, prNumber }: Pick<CouncilCase, 'repo' | 'prNumber'>) => {
   const [owner, repoName] = repo.split('/');
 
   return { owner, repo: repoName, pull_number: prNumber };
@@ -36,6 +49,8 @@ interface Page<Node> {
   pageInfo: { hasNextPage: boolean; endCursor: string };
   nodes: Node[];
 }
+
+type ListedCommentThread = Omit<CommentThread, 'comments'> & { comments: Page<ThreadComment> };
 
 interface ListedThread {
   id: string;
@@ -255,6 +270,59 @@ export class GitHubService {
     }
 
     return markedReviewId;
+  }
+
+  async readComments(pullRequest: {
+    repo: string;
+    prNumber: number;
+  }): Promise<PullRequestComments> {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const variables = { owner, name, number };
+    const listedThreads = await this.listAllPages<
+      ListedCommentThread,
+      { repository?: { pullRequest?: { reviewThreads?: Page<ListedCommentThread> } } }
+    >(
+      'list comment threads',
+      commentThreadsQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.reviewThreads
+    );
+    const threads: CommentThread[] = [];
+
+    for (const thread of listedThreads) {
+      const comments = await this.listAllPages<
+        ThreadComment,
+        { node?: { comments?: Page<ThreadComment> } }
+      >(
+        'list more thread comments',
+        moreThreadCommentsQuery,
+        { threadId: thread.id },
+        (data) => data?.node?.comments,
+        thread.comments
+      );
+      threads.push({ ...thread, comments });
+    }
+
+    const mainThread = await this.listAllPages<
+      ListedComment,
+      { repository?: { pullRequest?: { comments?: Page<ListedComment> } } }
+    >(
+      'list main comments',
+      mainThreadQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.comments
+    );
+    const reviews = await this.listAllPages<
+      SubmittedReview,
+      { repository?: { pullRequest?: { reviews?: Page<SubmittedReview> } } }
+    >(
+      'list submitted reviews',
+      submittedReviewsQuery,
+      variables,
+      (data) => data?.repository?.pullRequest?.reviews
+    );
+
+    return { threads, mainThread, reviews };
   }
 
   async getToken(): Promise<string> {

@@ -2,6 +2,12 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 
 import { jest } from '@jest/globals';
 
+import type {
+  CommentThread,
+  SubmittedReview,
+  ThreadComment,
+} from '../../src/github/pull-request-comments.js';
+
 /** A GitHub App login with a throwaway key. */
 export const appEnv = {
   GITHUB_APP_ID: '123',
@@ -22,13 +28,13 @@ export const sign = (body: string, secret = appEnv.GITHUB_WEBHOOK_SECRET): strin
 
 export const isTokenPath = (path: string): boolean => path.endsWith('/access_tokens');
 
-export interface FakeComment {
+export interface FakeComment extends Partial<ThreadComment>, Partial<SubmittedReview> {
   fullDatabaseId: string;
   body: string;
   viewerDidAuthor: boolean;
 }
 
-export interface FakeThread {
+export interface FakeThread extends Partial<Omit<CommentThread, 'id' | 'comments'>> {
   id: string;
   comments: FakeComment[];
 }
@@ -70,6 +76,7 @@ export const fakeGitHub = () => {
   const realFetch = globalThis.fetch;
   const threads: FakeThread[] = [];
   const reviews: FakeComment[] = [];
+  const mainThread: FakeComment[] = [];
   const requests: RecordedRequest[] = [];
   const tokenRequests: RecordedRequest[] = [];
   /** Given to the next posts, in order, in place of the usual answer. */
@@ -87,8 +94,11 @@ export const fakeGitHub = () => {
     permissionAnswers,
     /** What every user may do in the repository. */
     permission: 'write' as string | undefined,
+    /** By login; wins over `permission`. */
+    permissions: {} as Record<string, string>,
     threads,
     reviews,
+    mainThread,
     /** Whether the App opened the pull request. */
     isOwnPullRequest: false,
     /** Every request but those for a token, which are in `tokenRequests`. */
@@ -133,10 +143,14 @@ export const fakeGitHub = () => {
       return { node: { comments: commentPage(thread?.comments ?? [], cursor) } };
     }
 
+    if (!query.includes('reviewThreads(')) {
+      return { repository: { pullRequest: { comments: page(mainThread, cursor) } } };
+    }
+
     const { pageInfo, nodes } = page(threads, cursor);
     const reviewThreads = {
       pageInfo,
-      nodes: nodes.map(({ id, comments }) => ({ id, comments: commentPage(comments) })),
+      nodes: nodes.map((thread) => ({ ...thread, comments: commentPage(thread.comments) })),
     };
 
     return { repository: { pullRequest: { reviewThreads } } };
@@ -210,8 +224,12 @@ export const fakeGitHub = () => {
       return postComment(body?.body as string);
     }
 
-    if (method === 'GET' && /\/collaborators\/[^/]+\/permission$/.test(path)) {
-      return permissionAnswers.shift() ?? json(JSON.stringify({ permission: github.permission }));
+    const login = /\/collaborators\/([^/]+)\/permission$/.exec(path)?.[1];
+
+    if (method === 'GET' && login) {
+      const permission = github.permissions[login] ?? github.permission;
+
+      return permissionAnswers.shift() ?? json(JSON.stringify({ permission }));
     }
 
     const rootId = /\/pulls\/\d+\/comments\/(\d+)\/replies$/.exec(path)?.[1];
