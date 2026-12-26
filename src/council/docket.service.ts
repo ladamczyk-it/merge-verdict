@@ -15,9 +15,27 @@ import type { ReviewScope } from './transitions.js';
 type NewClaim = Pick<
   Claim,
   'code' | 'filePath' | 'startLine' | 'endLine' | 'subjectType' | 'severity' | 'title' | 'objection'
->;
+> &
+  Partial<
+    Pick<
+      Claim,
+      | 'status'
+      | 'followUpStatus'
+      | 'isFixOnly'
+      | 'isExistingThread'
+      | 'isCouncilThread'
+      | 'sourceCommentUrl'
+      | 'githubThreadId'
+      | 'githubRootCommentId'
+    >
+  >;
 
 export type LoadedCase = Case & { claims: Claim[]; events: CaseEvent[] };
+
+export interface CaseHistory {
+  lastSummary: LoadedCase | null;
+  cutOff: LoadedCase[]; // oldest first
+}
 
 export type CompletedTurn = {
   turn: number; // the number of the turn being saved, from 1
@@ -96,6 +114,14 @@ const resolvedStatuses: Record<ReviewEvent, CaseStatus> = {
   REQUEST_CHANGES: 'RESOLVED_CHANGES_REQUESTED',
   COMMENT: 'RESOLVED_COMMENTED',
 };
+
+// Over without a review.
+const cutOffStatuses: CaseStatus[] = ['SUPERSEDED', 'FAILED_PERMANENT'];
+
+const loadedCaseParts = {
+  claims: { orderBy: { id: 'asc' } },
+  events: { orderBy: { turn: 'asc' } },
+} satisfies Prisma.CaseInclude;
 
 // A commit whose case failed for good or was superseded may be reviewed again.
 const matchableStatuses: CaseStatus[] = [...runningStatuses, ...Object.values(resolvedStatuses)];
@@ -229,8 +255,32 @@ export class DocketService {
   load(caseId: number): Promise<LoadedCase | null> {
     return this.prisma.case.findUnique({
       where: { id: caseId },
-      include: { claims: { orderBy: { id: 'asc' } }, events: { orderBy: { turn: 'asc' } } },
+      include: loadedCaseParts,
     });
+  }
+
+  async loadHistory({
+    id,
+    repo,
+    prNumber,
+  }: Pick<Case, 'id' | 'repo' | 'prNumber'>): Promise<CaseHistory> {
+    const finished = await this.prisma.case.findMany({
+      where: {
+        repo,
+        prNumber,
+        id: { lt: id },
+        status: { in: [...Object.values(resolvedStatuses), ...cutOffStatuses] },
+      },
+      include: loadedCaseParts,
+      orderBy: { id: 'asc' },
+    });
+    const summaryIndex = finished.findLastIndex(({ status }) => !cutOffStatuses.includes(status));
+
+    // Without a summary the index is -1, so every case found was cut off.
+    return {
+      lastSummary: finished[summaryIndex] ?? null,
+      cutOff: finished.slice(summaryIndex + 1),
+    };
   }
 
   listCases({

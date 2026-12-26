@@ -85,6 +85,11 @@ describe('GET /cases/:id', () => {
       githubRootCommentId: null,
       githubThreadId: null,
       isThreadResolved: false,
+      followUpStatus: null,
+      isFixOnly: false,
+      isExistingThread: false,
+      isCouncilThread: true,
+      sourceCommentUrl: null,
       createdAt: serialisedCreatedAt,
       updatedAt: serialisedCreatedAt,
     });
