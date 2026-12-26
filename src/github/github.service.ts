@@ -51,6 +51,10 @@ interface Page<Node> {
   nodes: Node[];
 }
 
+type PullRequestPage<Field extends string, Node> = {
+  repository?: { pullRequest?: Partial<Record<Field, Page<Node>>> };
+};
+
 type ListedCommentThread = Omit<CommentThread, 'comments'> & { comments: Page<ThreadComment> };
 
 interface ListedThread {
@@ -281,7 +285,7 @@ export class GitHubService {
     const variables = { owner, name, number };
     const listedThreads = await this.listAllPages<
       ListedCommentThread,
-      { repository?: { pullRequest?: { reviewThreads?: Page<ListedCommentThread> } } }
+      PullRequestPage<'reviewThreads', ListedCommentThread>
     >(
       'list comment threads',
       commentThreadsQuery,
@@ -291,14 +295,10 @@ export class GitHubService {
     const threads: CommentThread[] = [];
 
     for (const thread of listedThreads) {
-      const comments = await this.listAllPages<
-        ThreadComment,
-        { node?: { comments?: Page<ThreadComment> } }
-      >(
+      const comments = await this.allComments(
         'list more thread comments',
         moreThreadCommentsQuery,
-        { threadId: thread.id },
-        (data) => data?.node?.comments,
+        thread.id,
         thread.comments
       );
       threads.push({ ...thread, comments });
@@ -306,7 +306,7 @@ export class GitHubService {
 
     const mainThread = await this.listAllPages<
       ListedComment,
-      { repository?: { pullRequest?: { comments?: Page<ListedComment> } } }
+      PullRequestPage<'comments', ListedComment>
     >(
       'list main comments',
       mainThreadQuery,
@@ -315,7 +315,7 @@ export class GitHubService {
     );
     const reviews = await this.listAllPages<
       SubmittedReview,
-      { repository?: { pullRequest?: { reviews?: Page<SubmittedReview> } } }
+      PullRequestPage<'reviews', SubmittedReview>
     >(
       'list submitted reviews',
       submittedReviewsQuery,
@@ -504,23 +504,31 @@ export class GitHubService {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
     const listedThreads = await this.listAllPages<
       ListedThread,
-      { repository?: { pullRequest?: { reviewThreads?: Page<ListedThread> } } }
+      PullRequestPage<'reviewThreads', ListedThread>
     >('list review threads', threadsQuery, { owner, name, number }, (data) => {
       return data?.repository?.pullRequest?.reviewThreads;
     });
     const threads: { id: string; comments: AuthoredBody[] }[] = [];
 
     for (const { id, comments } of listedThreads) {
-      threads.push({ id, comments: await this.allComments(id, comments) });
+      threads.push({
+        id,
+        comments: await this.allComments('list thread comments', commentsQuery, id, comments),
+      });
     }
 
     return threads;
   }
 
-  private async allComments(threadId: string, first: Page<AuthoredBody>) {
-    return this.listAllPages<AuthoredBody, { node?: { comments?: Page<AuthoredBody> } }>(
-      'list thread comments',
-      commentsQuery,
+  private async allComments<Node>(
+    operation: string,
+    query: string,
+    threadId: string,
+    first: Page<Node>
+  ) {
+    return this.listAllPages<Node, { node?: { comments?: Page<Node> } }>(
+      operation,
+      query,
       { threadId },
       (data) => data?.node?.comments,
       first

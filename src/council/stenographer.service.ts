@@ -57,7 +57,7 @@ const linesOf = (endLine: number | null, startLine: number | null): Lines | null
   endLine === null ? null : { startLine: startLine ?? endLine, endLine };
 
 /** `undefined`: the comment is left out. */
-const recordOf = async (
+const acceptedRecordOf = async (
   comment: ListedComment,
   hasAccess: (login: string) => Promise<boolean>
 ): Promise<CommentRecord | undefined> => {
@@ -83,12 +83,12 @@ const recordOf = async (
   };
 };
 
-type ToRecord = (comment: ListedComment) => Promise<CommentRecord | undefined>;
+type RecordOfOthers = (comment: ListedComment) => Promise<CommentRecord | undefined>;
 
 /** `undefined`: the thread is not returned. */
 const threadRecordsOf = async (
   thread: CommentThread,
-  toRecord: ToRecord
+  recordOfOthers: RecordOfOthers
 ): Promise<ThreadRecords | undefined> => {
   const [first] = thread.comments;
 
@@ -102,7 +102,7 @@ const threadRecordsOf = async (
   const records: ThreadRecords['records'] = [];
 
   for (const comment of thread.comments) {
-    const record = await toRecord(comment);
+    const record = await recordOfOthers(comment);
 
     if (record) {
       records.push({ ...record, suggestions: canSuggest ? findSuggestions(comment.body) : [] });
@@ -142,12 +142,12 @@ export class StenographerService {
     const { threads, mainThread, reviews } = await this.github.readComments(pullRequest);
     const hasAccess = this.accessCheck(pullRequest.repo);
     let leftOut = 0;
-    const toRecord: ToRecord = async (comment) => {
+    const recordOfOthers: RecordOfOthers = async (comment) => {
       if (comment.viewerDidAuthor) {
         return undefined;
       }
 
-      const record = await recordOf(comment, hasAccess);
+      const record = await acceptedRecordOf(comment, hasAccess);
 
       if (!record) {
         leftOut++;
@@ -158,7 +158,7 @@ export class StenographerService {
     const result: PullRequestRecords = { threads: [], mainThread: [], reviews: [] };
 
     for (const thread of threads) {
-      const threadRecords = await threadRecordsOf(thread, toRecord);
+      const threadRecords = await threadRecordsOf(thread, recordOfOthers);
 
       if (threadRecords) {
         result.threads.push(threadRecords);
@@ -166,7 +166,7 @@ export class StenographerService {
     }
 
     for (const comment of mainThread) {
-      const record = await toRecord(comment);
+      const record = await recordOfOthers(comment);
 
       if (record) {
         result.mainThread.push(record);
@@ -175,7 +175,7 @@ export class StenographerService {
 
     for (const review of reviews) {
       // A review without text says nothing: it is neither a record nor left out.
-      const record = review.body.trim() === '' ? undefined : await toRecord(review);
+      const record = review.body.trim() === '' ? undefined : await recordOfOthers(review);
 
       if (record) {
         result.reviews.push({ ...record, state: review.state, commit: review.commit?.oid ?? null });
