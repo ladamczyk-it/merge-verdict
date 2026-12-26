@@ -1,6 +1,9 @@
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 
+import type { ReviewScope } from './transitions.js';
 import type { PreflightFacts } from '#src/git/preflight-facts.js';
+
+type Scope = Pick<ReviewScope, 'isIncremental' | 'fullDiffReason'>;
 
 const pullRequest = { prTitle: 'Follow up', prBody: 'Second push.' };
 
@@ -180,5 +183,81 @@ describe('verdictPrompt with old claims', () => {
     ]);
     expect(outside).toContain('Do not rule on these fixed claims: C1\n');
     expect(prompt).not.toContain('C2');
+  });
+});
+
+const wholeAgain = 'The whole diff is shown again';
+const reasons = [
+  ['base_changed', 'base branch changed since the last summary'],
+  ['incomplete_prior', 'the last reading was not complete'],
+  ['inseparable', 'the new changes could not be separated'],
+] as const;
+const incremental = 'only the changes since the last summary';
+const claimsFor = (status: 'DEFENDED' | 'UPHELD') => [{ ...debated, status }];
+
+const promptsWithDiff = [
+  ['claimsPrompt', (scope?: Scope) => claimsPrompt(pullRequest, facts, 'the diff', [], scope)],
+  [
+    'evaluationPrompt',
+    (scope?: Scope) => evaluationPrompt(pullRequest, claimsFor('DEFENDED'), 'the diff', scope),
+  ],
+  [
+    'verdictPrompt',
+    (scope?: Scope) =>
+      verdictPrompt(pullRequest, claimsFor('UPHELD'), [], coverage, 'the diff', scope),
+  ],
+] as const;
+
+describe('the sentence about which diff is shown', () => {
+  it.each(promptsWithDiff)(
+    '%s says that an incremental diff holds only the new changes',
+    (_name, build) => {
+      const { outside } = parts(build({ isIncremental: true }));
+
+      expect(outside).toContain(incremental);
+      expect(outside).toContain('without what was merged in from the base branch');
+      expect(outside).toContain('a file missing from it may still be part of the pull request');
+    }
+  );
+
+  it.each(reasons)('claimsPrompt says why the whole diff is back after %s', (reason, why) => {
+    const scope = { isIncremental: false, fullDiffReason: reason };
+    const { outside } = parts(claimsPrompt(pullRequest, facts, 'the diff', [], scope));
+
+    expect(outside).toContain(wholeAgain);
+    expect(outside).toContain(why);
+    for (const [, other] of reasons.filter(([name]) => name !== reason)) {
+      expect(outside).not.toContain(other);
+    }
+    expect(outside).not.toContain(incremental);
+  });
+
+  it.each(promptsWithDiff)('%s gives the reason for a whole diff', (_name, build) => {
+    const { outside } = parts(build({ fullDiffReason: 'inseparable' }));
+
+    expect(outside).toContain('the new changes could not be separated');
+  });
+
+  // Incremental says what the diff holds, so it wins over a reason for a whole one.
+  it('says only that the diff is incremental when a reason comes with it', () => {
+    const scope = { isIncremental: true, fullDiffReason: 'inseparable' as const };
+    const { outside } = parts(claimsPrompt(pullRequest, facts, 'the diff', [], scope));
+
+    expect(outside).toContain(incremental);
+    expect(outside).not.toContain(wholeAgain);
+  });
+});
+
+describe('a scope that names no diff', () => {
+  const sentences = [incremental, ...reasons.map(([, why]) => why), wholeAgain];
+
+  it.each(promptsWithDiff)('%s holds none of the sentences', (_name, build) => {
+    for (const scope of [undefined, {}, { isIncremental: false }]) {
+      const prompt = build(scope);
+
+      for (const sentence of sentences) {
+        expect(prompt).not.toContain(sentence);
+      }
+    }
   });
 });
