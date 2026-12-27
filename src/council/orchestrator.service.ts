@@ -184,16 +184,13 @@ export class OrchestratorService {
     let clone: Clone | undefined;
 
     try {
-      for (;;) {
-        const loaded = await this.docket.load(caseId);
-
-        if (!loaded) {
-          this.logger.warn(`case ${caseId} is unknown`);
-          return;
-        }
-
-        if (!(await this.renew(loaded, loaded.nextRole))) {
-          return;
+      for (
+        let loaded = await this.loadRunning(caseId);
+        loaded;
+        loaded = await this.loadRunning(caseId)
+      ) {
+        if (await this.hasMovedOn(loaded)) {
+          continue;
         }
 
         if (!(await this.publishLatest(loaded))) {
@@ -203,6 +200,11 @@ export class OrchestratorService {
         const latest = loaded.events.at(-1);
 
         if (latest?.role === 'JUDGE') {
+          // Publishing the last replies can take a while.
+          if (await this.hasMovedOn(loaded)) {
+            continue;
+          }
+
           await this.finalise(loaded, latest);
           return;
         }
@@ -230,6 +232,18 @@ export class OrchestratorService {
     }
   }
 
+  /** The case with its lock renewed, or `null` when there is none to run. */
+  private async loadRunning(caseId: number): Promise<LoadedCase | null> {
+    const loaded = await this.docket.load(caseId);
+
+    if (!loaded) {
+      this.logger.warn(`case ${caseId} is unknown`);
+      return null;
+    }
+
+    return (await this.renew(loaded, loaded.nextRole)) ? loaded : null;
+  }
+
   /** `false` means the case is over, so no notice was posted. */
   private async postNotice(caseId: number, error: UnreviewableError): Promise<boolean> {
     // Logged first: posting can fail, and its error would take this one's place.
@@ -255,6 +269,25 @@ export class OrchestratorService {
     }
 
     return isRunning;
+  }
+
+  private async hasMovedOn(loaded: LoadedCase): Promise<boolean> {
+    const { isDraft, headSha, updatedAt } = await this.github.readPullRequestState(loaded);
+
+    if (loaded.prUpdatedAt && updatedAt < loaded.prUpdatedAt) {
+      throw new RetryableError('GitHub shows an older pull request than the last event did');
+    }
+
+    if (!isDraft && headSha === loaded.headSha) {
+      return false;
+    }
+
+    if (await this.docket.supersedeCase(loaded.id, loaded.prUpdatedAt)) {
+      const reason = isDraft ? 'is a draft' : 'has another head commit';
+      this.logger.log(`case ${loaded.id}: the pull request ${reason}`);
+    }
+
+    return true;
   }
 
   private async save(caseId: number, turn: CompletedTurn): Promise<boolean> {

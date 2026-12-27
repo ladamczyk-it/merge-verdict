@@ -320,6 +320,15 @@ export class DocketService {
     return count > 0;
   }
 
+  async supersedeCase(caseId: number, prUpdatedAt: Date | null): Promise<boolean> {
+    const { count } = await this.prisma.case.updateMany({
+      where: { ...runningCase(caseId), prUpdatedAt },
+      data: { status: 'SUPERSEDED' },
+    });
+
+    return count > 0;
+  }
+
   async dueCaseIds(): Promise<number[]> {
     const now = new Date();
     const staleBefore = new Date(now.getTime() - staleAfterMilliseconds);

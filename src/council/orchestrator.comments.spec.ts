@@ -426,9 +426,15 @@ describe('what a claim from a comment may name', () => {
 describe('reading the comments', () => {
   it('rejects with no turn saved when GitHub fails, and reads again on the retry', async () => {
     council.github.mainThread.push(comment(1, 'ann', 'Main.'));
-    council.github.failGraphql('RATE_LIMITED');
+    // Queued at the checkout, so that the state query before it does not take the failure.
+    council.git.checkout.mockImplementationOnce(() => {
+      council.github.failGraphql('RATE_LIMITED');
+      return Promise.resolve(council.clonePath);
+    });
     const id = await council.createCase();
-    await expect(council.orchestrator.run(id)).rejects.toThrow(RetryableError);
+    const run = council.orchestrator.run(id);
+    await expect(run).rejects.toThrow(RetryableError);
+    await expect(run).rejects.toThrow('list comment threads');
     await expect(council.docket.load(id)).resolves.toMatchObject({ events: [] });
 
     await runToVerdict(id);
