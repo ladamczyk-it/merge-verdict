@@ -1,7 +1,7 @@
 import type { CommentRecord, PullRequestRecords, ThreadRecords } from './stenographer.service.js';
 import type { Suggestion } from './suggestions.js';
 
-export type CommentSource =
+type CommentSource =
   | {
       kind: 'thread';
       threadId: string;
@@ -11,7 +11,7 @@ export type CommentSource =
     }
   | { kind: 'main' | 'review'; url: string };
 
-export interface PromptComment {
+interface PromptComment {
   ref?: string;
   author: string;
   isBot: boolean;
