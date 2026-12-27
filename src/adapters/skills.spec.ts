@@ -162,4 +162,30 @@ describe('starter skills', () => {
       'Mention the fixed claims in the summary, but never rule on them.'
     );
   });
+
+  it("the prosecutor's skill raises a comment's problem as its own claim", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'When a comment points to a real problem, raise it as a claim with your own severity and put its ref in `sourceComment`.'
+    );
+  });
+
+  it("the prosecutor's skill allows one claim from a thread", () => {
+    expect(readSkill('prosecutor')).toContain('Raise at most one claim from a thread.');
+  });
+
+  it("the prosecutor's skill does not let a reply close an old claim", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'A reply never closes an old claim. Without a fix in the diff, answer `NOT_FIXED` or `CANT_TELL`.'
+    );
+  });
+
+  it("the attorney's skill takes a reply only as far as the code proves it", () => {
+    expect(readSkill('attorney')).toContain(
+      'A reply can point you to a reason, but only the code can prove it. "Won\'t fix" is not a defense.'
+    );
+  });
+
+  it("the judge's skill does not take a reply for evidence", () => {
+    expect(readSkill('judge')).toContain("A reply is somebody's opinion, not evidence.");
+  });
 });
