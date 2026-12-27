@@ -13,7 +13,7 @@ import type {
   SubmittedReview,
 } from '#src/github/pull-request-comments.js';
 
-interface CommentRecord {
+export interface CommentRecord {
   id: bigint;
   author: { login: string; isBot: boolean };
   createdAt: string;
@@ -26,7 +26,7 @@ interface Lines {
   endLine: number;
 }
 
-interface ThreadRecords {
+export interface ThreadRecords {
   /** `Claim.githubThreadId`. */
   threadId: string;
   /** `Claim.githubRootCommentId`: the first comment, whoever wrote it. */
@@ -47,7 +47,7 @@ interface ThreadRecords {
   records: (CommentRecord & { suggestions: Suggestion[] })[];
 }
 
-interface PullRequestRecords {
+export interface PullRequestRecords {
   threads: ThreadRecords[];
   mainThread: CommentRecord[];
   reviews: (CommentRecord & { state: SubmittedReview['state']; commit: string | null })[];
