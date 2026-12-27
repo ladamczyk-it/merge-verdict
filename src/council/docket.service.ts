@@ -390,7 +390,12 @@ export class DocketService {
   async closeCase(caseId: number, event: ReviewEvent, reviewId: bigint): Promise<boolean> {
     const { count } = await this.prisma.case.updateMany({
       where: runningCase(caseId),
-      data: { status: resolvedStatuses[event], githubReviewId: reviewId, resolvedAt: new Date() },
+      data: {
+        status: resolvedStatuses[event],
+        githubReviewId: reviewId,
+        resolvedAt: new Date(),
+        lastError: null,
+      },
     });
 
     return count > 0;
