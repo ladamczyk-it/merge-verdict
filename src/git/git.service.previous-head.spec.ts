@@ -85,6 +85,21 @@ describe('GitService checkout with an earlier head', () => {
     expect(git(directory, 'merge-base', shas.baseSha, shas.previousHeadSha)).toBe(start);
   });
 
+  // The earlier head had merged the base in, so its history runs down the base side.
+  it.each([150, 1500])(
+    'keeps the merge base of base and head that lies %i commits down the base',
+    async (distance) => {
+      const fork = remote.chain(1);
+      const base = remote.chain(distance, fork);
+      const head = remote.chain(1, fork);
+      const shas = publish(base, remote.chain(1, head, base), head);
+
+      const directory = await checkout(shas);
+
+      expect(git(directory, 'merge-base', shas.baseSha, shas.headSha)).toBe(fork);
+    }
+  );
+
   it('checks out the new head when the remote does not have the earlier one', async () => {
     const shas = forcePushed();
 

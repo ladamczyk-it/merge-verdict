@@ -100,6 +100,12 @@ describe('finalReviewText with old claims', () => {
 
     expect(lines).toStrictEqual(['- Duplicate threads resolved: 1']);
   });
+
+  it('does not count a duplicate that was disputed only on the fix as fixed', () => {
+    const lines = bullets(claim('C2', { followUpStatus: 'DUPLICATE', isFixOnly: true }));
+
+    expect(lines).toStrictEqual(['- Duplicate threads resolved: 1']);
+  });
 });
 
 describe('finalReviewText over an incremental diff without new code', () => {

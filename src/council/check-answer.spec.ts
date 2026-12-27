@@ -198,25 +198,27 @@ const duplicate = (code: string, duplicateOf: string) => ({
   duplicateOf,
 });
 
+const warnings = (...codes: string[]) => codes.map((code) => ({ code, severity: 'WARNING' }));
+
 describe('checkFollowUps', () => {
   it.each([
     ['a missing code', [notFixed('C1')]],
     ['an extra code', [notFixed('C1'), notFixed('C2'), notFixed('C3')]],
     ['a code answered twice', [notFixed('C1'), notFixed('C2'), notFixed('C2')]],
   ])('throws for %s', (_problem, followUps) => {
-    expect(() => checkFollowUps(['C1', 'C2'], followUps)).toThrow(RetryableError);
+    expect(() => checkFollowUps(warnings('C1', 'C2'), followUps)).toThrow(RetryableError);
   });
 
   it('accepts a later code as a duplicate of an earlier one', () => {
     expect(() =>
-      checkFollowUps(['C1', 'C2'], [notFixed('C1'), duplicate('C2', 'C1')])
+      checkFollowUps(warnings('C1', 'C2'), [notFixed('C1'), duplicate('C2', 'C1')])
     ).not.toThrow();
   });
 
   it('refuses an earlier code as a duplicate of a later one', () => {
-    expect(() => checkFollowUps(['C1', 'C2'], [duplicate('C1', 'C2'), notFixed('C2')])).toThrow(
-      RetryableError
-    );
+    expect(() =>
+      checkFollowUps(warnings('C1', 'C2'), [duplicate('C1', 'C2'), notFixed('C2')])
+    ).toThrow(RetryableError);
   });
 
   it.each([
@@ -227,7 +229,31 @@ describe('checkFollowUps', () => {
       [notFixed('C1'), duplicate('C2', 'C1'), duplicate('C3', 'C2')],
     ],
   ])('refuses a duplicate %s', (_problem, followUps) => {
-    expect(() => checkFollowUps(['C1', 'C2', 'C3'], followUps)).toThrow(RetryableError);
+    expect(() => checkFollowUps(warnings('C1', 'C2', 'C3'), followUps)).toThrow(RetryableError);
+  });
+
+  const duplicateOfFirst = (first: string, second: string) => () =>
+    checkFollowUps(
+      [
+        { code: 'C1', severity: first },
+        { code: 'C2', severity: second },
+      ],
+      [notFixed('C1'), duplicate('C2', 'C1')]
+    );
+
+  it.each([
+    ['BLOCKER', 'NIT'],
+    ['BLOCKER', 'WARNING'],
+    ['WARNING', 'NIT'],
+  ])('refuses a %s claim as a duplicate of an earlier %s', (second, first) => {
+    expect(duplicateOfFirst(first, second)).toThrow(RetryableError);
+  });
+
+  it.each([
+    ['WARNING', 'WARNING'],
+    ['NIT', 'BLOCKER'],
+  ])('accepts a %s claim as a duplicate of an earlier %s', (second, first) => {
+    expect(duplicateOfFirst(first, second)).not.toThrow();
   });
 
   it('accepts no follow-ups when nothing was asked', () => {
