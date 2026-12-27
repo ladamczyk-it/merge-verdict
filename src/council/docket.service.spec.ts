@@ -128,6 +128,7 @@ describe('DocketService on a superseded case', () => {
     await expect(docket.renewLock(id, 'ATTORNEY')).resolves.toBe(false);
     await expect(docket.saveTurn(id, firstTurn)).resolves.toBe(false);
     await expect(docket.closeCase(id, 'APPROVE', 9n)).resolves.toBe(false);
+    await expect(docket.supersedeCase(id, before!.prUpdatedAt)).resolves.toBe(false);
 
     expect(await docket.load(id)).toStrictEqual(before);
   });
@@ -322,6 +323,52 @@ describe('DocketService threads', () => {
   });
 });
 
+describe('DocketService.supersedeCase', () => {
+  const eventTime = new Date('2026-12-24T10:00:00Z');
+
+  it.each(
+    (['QUEUED', 'IN_PROGRESS', 'RETRY_WAIT', 'AWAITING_JUDGE'] as const).flatMap((status) =>
+      [eventTime, null].map((prUpdatedAt) => [status, prUpdatedAt] as const)
+    )
+  )('supersedes a %s case with the time %s, changing the status alone', async (status, time) => {
+    const id = await createCase({ status, prUpdatedAt: time, updatedAt: longAgo });
+    const before = await docket.load(id);
+
+    await expect(docket.supersedeCase(id, time)).resolves.toBe(true);
+
+    await expect(docket.load(id)).resolves.toStrictEqual({
+      ...before,
+      status: 'SUPERSEDED',
+      updatedAt: expect.any(Date) as unknown,
+    });
+  });
+
+  const later = new Date('2026-12-24T10:00:01Z');
+
+  it.each([
+    ['a later date than the one passed', later, eventTime],
+    ['an earlier date than the one passed', eventTime, later],
+    ['a date where null is passed', eventTime, null],
+    ['null where a date is passed', null, eventTime],
+  ])('leaves a running case that holds %s', async (_case, held, passed) => {
+    const id = await createCase({ status: 'IN_PROGRESS', prUpdatedAt: held });
+    const before = await docket.load(id);
+
+    await expect(docket.supersedeCase(id, passed)).resolves.toBe(false);
+
+    await expect(docket.load(id)).resolves.toStrictEqual(before);
+  });
+
+  it('leaves other cases alone for an unknown id', async () => {
+    const id = await createCase({ status: 'IN_PROGRESS', prUpdatedAt: eventTime });
+    const before = await docket.load(id);
+
+    await expect(docket.supersedeCase(-1, eventTime)).resolves.toBe(false);
+
+    await expect(docket.load(id)).resolves.toStrictEqual(before);
+  });
+});
+
 describe('DocketService.load', () => {
   it('lists claims by id and events by turn', async () => {
     const events = [2, 1].map((turn) => ({ turn, role: 'ATTORNEY', payload: {} }) as const);
@@ -355,6 +402,7 @@ describe('DocketService guards', () => {
     await expect(docket.renewLock(id, 'ATTORNEY')).resolves.toBe(false);
     await expect(docket.saveTurn(id, firstTurn)).resolves.toBe(false);
     await expect(docket.closeCase(id, 'APPROVE', 9n)).resolves.toBe(false);
+    await expect(docket.supersedeCase(id, before!.prUpdatedAt)).resolves.toBe(false);
 
     expect(await docket.load(id)).toStrictEqual(before);
   });

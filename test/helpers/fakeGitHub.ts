@@ -118,6 +118,12 @@ export const fakeGitHub = () => {
     threads,
     reviews,
     mainThread,
+    /** What the state query answers; `null` is a pull request GitHub doesn't give. */
+    pullRequest: {
+      isDraft: false,
+      headRefOid: councilCase.headSha,
+      updatedAt: '2026-12-24T10:00:00Z',
+    } as { isDraft: boolean; headRefOid: string; updatedAt: string } | null,
     /** Whether the App opened the pull request. */
     isOwnPullRequest: false,
     /** Every request but those for a token, which are in `tokenRequests`. */
@@ -154,6 +160,10 @@ export const fakeGitHub = () => {
       };
 
       return { repository: { pullRequest } };
+    }
+
+    if (query.includes('isDraft')) {
+      return { repository: { pullRequest: github.pullRequest } };
     }
 
     if (threadId) {

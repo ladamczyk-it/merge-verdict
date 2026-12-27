@@ -271,3 +271,25 @@ describe('a case superseded before the notice', () => {
     expect(council.git.remove.mock.calls).toStrictEqual([[council.clonePath]]);
   });
 });
+
+describe('a case gone before the notice', () => {
+  it('posts nothing and warns that it is unknown', async () => {
+    const id = await council.createCase();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    council.git.diff.mockImplementation(async () => {
+      await council.prisma.case.delete({ where: { id } });
+      throw unreviewable;
+    });
+
+    await expect(council.orchestrator.run(id)).resolves.toBeUndefined();
+
+    expect(council.github.posts()).toStrictEqual([]);
+    expect(warn.mock.calls).toStrictEqual([[`case ${id} is unknown`]]);
+    expect(error.mock.calls).toStrictEqual([
+      [expect.stringContaining(unreviewable.message), unreviewable.stack],
+    ]);
+    warn.mockRestore();
+    error.mockRestore();
+  });
+});
