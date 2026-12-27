@@ -6,6 +6,7 @@ import { jest } from '@jest/globals';
 
 import { DocketService } from '#src/council/docket.service.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { StenographerService } from '#src/council/stenographer.service.js';
 import { parseDiff } from '#src/git/diff-lines.js';
 import { createOctokit } from '#src/github/create-octokit.js';
 import { GitHubService } from '#src/github/github.service.js';
@@ -256,12 +257,14 @@ export const fakeCouncil = async (): Promise<FakeCouncil> => {
     // The real one deletes folders under /tmp/pr-council.
     remove: jest.fn<GitService['remove']>().mockResolvedValue(),
   };
+  const githubService = new GitHubService(createOctokit(appEnv));
   const config = { max_turns: 5, block_on_severities: ['BLOCKER'] } as CouncilConfig;
   const orchestrator = new OrchestratorService(
     docket,
     runner as unknown as RunnerService,
     git as unknown as GitService,
-    new GitHubService(createOctokit(appEnv)),
+    githubService,
+    new StenographerService(githubService),
     config
   );
 
