@@ -539,10 +539,7 @@ export class OrchestratorService {
     const { facts, text, files } = clone;
     const prompt = claimsPrompt(loaded, facts, text, oldClaims, clone);
     const answer = await this.runner.run('claims', prompt, clone.path);
-    checkFollowUps(
-      oldClaims.map(({ code }) => code),
-      answer.followUps
-    );
+    checkFollowUps(oldClaims, answer.followUps);
     checkClaimFiles(answer.claims, text, files);
     checkClaimLines(answer.claims);
     const { newClaims, droppedSeverities } = firstTurnRows(answer, oldClaims, files);
