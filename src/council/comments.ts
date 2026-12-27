@@ -119,11 +119,12 @@ const linkedClaimsLine = (
   return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
 };
 
-const isFixed = ({ status, followUpStatus, isFixOnly }: FinalReview['claims'][number]) =>
-  followUpStatus === 'FIXED' || (isFixOnly === true && isDropped(status));
-
 const isDuplicate = ({ followUpStatus }: FinalReview['claims'][number]) =>
   followUpStatus === 'DUPLICATE';
+
+const isFixed = (claim: FinalReview['claims'][number]) =>
+  claim.followUpStatus === 'FIXED' ||
+  (claim.isFixOnly === true && isDropped(claim.status) && !isDuplicate(claim));
 
 const duplicatesLine = (claims: FinalReview['claims']) => {
   const count = claims.filter(isDuplicate).length;
