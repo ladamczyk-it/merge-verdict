@@ -286,6 +286,9 @@ describe('a case gone before the notice', () => {
 
     expect(council.github.posts()).toStrictEqual([]);
     expect(warn.mock.calls).toStrictEqual([[`case ${id} is unknown`]]);
+    expect(error.mock.calls).toStrictEqual([
+      [expect.stringContaining(unreviewable.message), unreviewable.stack],
+    ]);
     warn.mockRestore();
     error.mockRestore();
   });
