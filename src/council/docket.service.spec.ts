@@ -11,6 +11,7 @@ const docket = new DocketService(prisma);
 const createdIds: number[] = [];
 
 const longAgo = new Date('2020-01-01T00:00:00Z');
+const lastError = 'the engine failed';
 
 const createCase = async (data: Partial<Prisma.CaseCreateInput> = {}) => {
   const created = await prisma.case.create({
@@ -241,7 +242,7 @@ describe('DocketService.closeCase', () => {
   it.each(['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const)(
     'clears lastError when closed on %s',
     async (event) => {
-      const id = await createCase({ status: 'AWAITING_JUDGE', lastError: 'the engine failed' });
+      const id = await createCase({ status: 'AWAITING_JUDGE', lastError });
 
       await expect(docket.closeCase(id, event, 9n)).resolves.toBe(true);
 
@@ -254,7 +255,7 @@ describe('DocketService.closeCase', () => {
     async (event) => {
       const id = await createCase({
         status: 'AWAITING_JUDGE',
-        lastError: 'the engine failed',
+        lastError,
         retryCount: 1,
       });
 
@@ -416,8 +417,6 @@ describe('DocketService.load', () => {
 });
 
 describe('DocketService keeps lastError until the case resolves', () => {
-  const lastError = 'the engine failed';
-
   it('keeps lastError when a running case saves a turn', async () => {
     const id = await createCase({ status: 'QUEUED', lastError });
 
@@ -430,7 +429,7 @@ describe('DocketService keeps lastError until the case resolves', () => {
     const id = await createCase({
       status: 'RETRY_WAIT',
       retryCount: 1,
-      nextRetryAt: new Date('2020-01-01T00:00:00Z'),
+      nextRetryAt: longAgo,
       lastError,
     });
 

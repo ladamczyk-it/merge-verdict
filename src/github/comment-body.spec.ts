@@ -4,8 +4,10 @@ import { buildBody } from './comment-body.js';
 
 const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=3 -->';
 
-const sanitized = (text: string): string =>
-  buildBody(text, marker).slice(0, -`\n\n${marker}`.length);
+const tail = `\n\n${marker}`;
+const ending = `\n\n[shortened]${tail}`;
+
+const sanitized = (text: string): string => buildBody(text, marker).slice(0, -tail.length);
 
 describe('buildBody sanitizing', () => {
   it.each([
@@ -59,8 +61,6 @@ describe('buildBody marker', () => {
 });
 
 describe('buildBody length', () => {
-  const ending = `\n\n[shortened]\n\n${marker}`;
-
   it('cuts 70,000 characters and keeps the whole marker', () => {
     const body = buildBody('a'.repeat(70_000), marker);
 
@@ -96,8 +96,6 @@ describe('buildBody length', () => {
 });
 
 describe('buildBody code fences', () => {
-  const tail = `\n\n${marker}`;
-
   it.each([
     ['```\ncode', '```'],
     ['~~~\ncode', '~~~'],
@@ -175,8 +173,6 @@ describe('buildBody code fences', () => {
 });
 
 describe('buildBody long text with fences', () => {
-  const tail = `\n\n${marker}`;
-  const ending = `\n\n[shortened]${tail}`;
   const rendered = (body: string): string => marked.parse(body, { async: false });
 
   it('closes the fence that a long closed block loses to the cut', () => {
