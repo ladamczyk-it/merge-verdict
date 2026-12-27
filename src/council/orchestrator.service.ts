@@ -184,11 +184,9 @@ export class OrchestratorService {
     let clone: Clone | undefined;
 
     try {
-      for (
-        let loaded = await this.loadRunning(caseId);
-        loaded;
-        loaded = await this.loadRunning(caseId)
-      ) {
+      let loaded: LoadedCase | null;
+
+      while ((loaded = await this.loadRunning(caseId))) {
         if (await this.hasMovedOn(loaded)) {
           continue;
         }
@@ -248,10 +246,10 @@ export class OrchestratorService {
   private async postNotice(caseId: number, error: UnreviewableError): Promise<boolean> {
     // Logged first: posting can fail, and its error would take this one's place.
     this.logger.error(`case ${caseId} could not be reviewed: ${error.message}`, error.stack);
-    const loaded = await this.docket.load(caseId);
-
     // The reloaded `nextRole` is the last one renewed, so the status stays as it is.
-    if (!loaded || !(await this.renew(loaded, loaded.nextRole))) {
+    const loaded = await this.loadRunning(caseId);
+
+    if (!loaded) {
       return false;
     }
 

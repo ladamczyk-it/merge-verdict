@@ -36,7 +36,11 @@ const otherSha = 'c'.repeat(40);
 const updatedAt = '2026-12-24T10:00:00Z';
 
 /** What GitHub now says of the pull request; by default it is as the case has it. */
-const moveOn = (fields: { isDraft?: boolean; headRefOid?: string; updatedAt?: string }) => {
+const setPullRequestState = (fields: {
+  isDraft?: boolean;
+  headRefOid?: string;
+  updatedAt?: string;
+}) => {
   council.github.pullRequest = { isDraft: false, headRefOid: headSha, updatedAt, ...fields };
 };
 
@@ -95,7 +99,7 @@ const beforeTheCaseEnds = (action: () => Promise<unknown>) => {
 const readyDuringTheStop = () =>
   beforeTheCaseEnds(async () => {
     await council.docket.openCase(event(later));
-    moveOn({ updatedAt: later });
+    setPullRequestState({ updatedAt: later });
   });
 
 const statusOf = async (id: number) => (await council.docket.load(id))?.status;
@@ -112,7 +116,7 @@ describe('a pull request that moved on before the run', () => {
     ['is a draft', { isDraft: true }],
     ['has another head', { headRefOid: otherSha }],
   ])('ends the case with nothing done when it %s', async (_how, state) => {
-    moveOn(state);
+    setPullRequestState(state);
     const id = await council.createCase();
     queueReview();
 
@@ -127,7 +131,7 @@ describe('a pull request that becomes a draft during the run', () => {
     const id = await council.createCase();
     council.answers.push(
       () => {
-        moveOn({ isDraft: true });
+        setPullRequestState({ isDraft: true });
         return Promise.resolve(claimsAnswer(claim('Only')));
       },
       defense(['C1', 'CONCEDED'])
@@ -143,7 +147,7 @@ describe('a pull request that becomes a draft during the run', () => {
 
   it("gets the judge's reply being posted, and no review", async () => {
     const id = await createDisputedCase();
-    whenPosting('C1: SUSTAINED', () => moveOn({ isDraft: true }));
+    whenPosting('C1: SUSTAINED', () => setPullRequestState({ isDraft: true }));
 
     await council.orchestrator.run(id);
 
@@ -164,7 +168,7 @@ describe('the log of a stop', () => {
     ['another head', { headRefOid: otherSha }, 'the pull request has another head commit'],
   ])('gives the case id and the reason once for %s', async (_what, state, reason) => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    moveOn(state);
+    setPullRequestState(state);
     const id = await council.createCase();
 
     await council.orchestrator.run(id);
@@ -183,7 +187,7 @@ describe('an answer older than the last event of the case', () => {
     ['ready with the same head', {}],
     ['ready with another head', { headRefOid: otherSha }],
   ])('is tried again, when it shows %s', async (_what, state) => {
-    moveOn(state);
+    setPullRequestState(state);
     const id = await council.createCase({ prUpdatedAt: new Date('2026-12-24T10:00:01Z') });
     queueReview();
 
@@ -218,7 +222,7 @@ describe('a ready_for_review event of the same commit during a stop', () => {
 
   it('before turn 1 lets the same case go on', async () => {
     const id = await openCase(updatedAt);
-    moveOn({ isDraft: true });
+    setPullRequestState({ isDraft: true });
     const supersede = readyDuringTheStop();
     queueReview();
 
@@ -230,7 +234,7 @@ describe('a ready_for_review event of the same commit during a stop', () => {
 
   it('before the final review lets the case post one review and one reply', async () => {
     const id = await createDisputedCase(() => openCase(updatedAt));
-    whenPosting('C1: SUSTAINED', () => moveOn({ isDraft: true }));
+    whenPosting('C1: SUSTAINED', () => setPullRequestState({ isDraft: true }));
     const supersede = readyDuringTheStop();
 
     await council.orchestrator.run(id);
@@ -245,7 +249,7 @@ describe('a ready_for_review event of the same commit during a stop', () => {
 describe('a case ended by someone else during a stop', () => {
   it('stops with nothing done and no line about the pull request', async () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    moveOn({ isDraft: true });
+    setPullRequestState({ isDraft: true });
     const id = await council.createCase();
     beforeTheCaseEnds(() =>
       council.prisma.case.update({ where: { id }, data: { status: 'SUPERSEDED' } })
@@ -265,11 +269,11 @@ describe('a new event after a stop', () => {
     const id = await openCase(updatedAt);
     council.answers.push(claimsAnswer(claim('Counter is never reset')));
     await expect(council.orchestrator.run(id)).rejects.toThrow('no answer queued');
-    moveOn({ isDraft: true });
+    setPullRequestState({ isDraft: true });
     await council.orchestrator.run(id);
     await expect(statusOf(id)).resolves.toBe('SUPERSEDED');
 
-    moveOn({ updatedAt: later });
+    setPullRequestState({ updatedAt: later });
     const nextId = await openCase(later);
     council.calls.length = 0;
     await expect(council.orchestrator.run(nextId)).rejects.toThrow('no answer queued');
@@ -300,7 +304,7 @@ describe('a diff that cannot be reviewed, of a pull request that became a draft'
     const id = await council.createCase();
     const unreviewable = new UnreviewableError('the diff is too large to review');
     council.git.checkout.mockImplementationOnce(() => {
-      moveOn({ isDraft: true });
+      setPullRequestState({ isDraft: true });
       return Promise.resolve(council.clonePath);
     });
     council.git.diff.mockRejectedValue(unreviewable);
@@ -332,7 +336,7 @@ describe('a run resumed between its COMMENT review and the close of the case', (
     council.answers.push(verdict('Nothing found.'));
     council.github.failMutation();
     await expect(council.orchestrator.run(id)).rejects.toThrow(RetryableError);
-    moveOn({ isDraft: true });
+    setPullRequestState({ isDraft: true });
 
     await council.orchestrator.run(id);
 
