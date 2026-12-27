@@ -12,7 +12,9 @@ import {
   evaluation,
   facts,
   fakeCouncil,
+  fillers,
   followUpDiffText,
+  fromComment,
   verdict,
 } from '../../test/helpers/fakeCouncil.js';
 
@@ -178,9 +180,6 @@ const thread = (root: FakeComment, path = 'src/a.ts', ...replies: FakeComment[])
 const review = (id: number, login: string, body: string): FakeComment =>
   comment(id, login, body, { state: 'COMMENTED', commit: null });
 
-const fromComment = (ref: string, fields: object = {}) =>
-  claim(`From ${ref}`, { sourceComment: ref, ...fields });
-
 /** Runs through turn 1; turn 2 has no answer queued. */
 const runClaims = async (id: number, ...claims: object[]) => {
   council.answers.push(claimsAnswer(...claims));
@@ -320,9 +319,6 @@ const later = { createdAt: '2026-01-02T00:00:00Z' };
 /** R1 and R2 are one thread. */
 const threadOfTwo = () =>
   thread(comment(500, 'ann', 'First.'), 'src/a.ts', comment(501, 'ann', 'Second.', later));
-
-/** Claims that fill `count` of the 20 places ahead of any `NIT`. */
-const fillers = (count: number) => Array.from({ length: count }, (_, i) => claim(`Filler ${i}`));
 
 describe('comments the summary reports', () => {
   it.each([

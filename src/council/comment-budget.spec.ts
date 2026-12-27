@@ -61,25 +61,15 @@ const textsOf = (comments: { text: string }[]) => comments.map(({ text }) => tex
 const filling = (bytes: number) => 'x'.repeat(bytes);
 
 /** A text that makes the JSON of a main comment's entry exactly `bytes` long. */
-const textForEntryOf = (bytes: number) => {
-  const empty = { author: 'ann', isBot: false, writtenAt: day(1), text: '' };
+const textForEntryOf = (bytes: number, place: object = {}) => {
+  const empty = { author: 'ann', isBot: false, writtenAt: day(1), text: '', ...place };
 
   return filling(bytes - JSON.stringify(empty).length);
 };
 
 /** The same for a reply in a thread of `thread()`, whose entry also has the place. */
-const textForReplyEntryOf = (bytes: number) => {
-  const empty = {
-    author: 'ann',
-    isBot: false,
-    writtenAt: day(1),
-    text: '',
-    path: 'src/a.ts',
-    lines: { startLine: 3, endLine: 4 },
-  };
-
-  return filling(bytes - JSON.stringify(empty).length);
-};
+const textForReplyEntryOf = (bytes: number) =>
+  textForEntryOf(bytes, { path: 'src/a.ts', lines: { startLine: 3, endLine: 4 } });
 
 describe('selectComments size limits', () => {
   it('drops the oldest of 31,000 bytes of replies, although 60,000 are not used', () => {

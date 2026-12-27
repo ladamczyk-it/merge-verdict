@@ -8,6 +8,8 @@ import {
   defense,
   evaluation,
   fakeCouncil,
+  fillers,
+  fromComment,
   mutatedThreads,
   verdict,
 } from '../../test/helpers/fakeCouncil.js';
@@ -46,9 +48,6 @@ const addThread = (id: number) =>
     diffSide: 'RIGHT',
     comments: [comment(id, `Remark ${id}.`)],
   });
-
-const fromComment = (ref: string, fields: object = {}) =>
-  claim(`From ${ref}`, { sourceComment: ref, ...fields });
 
 /** What the council wrote in a thread, without the markers. */
 const councilReplies = (threadId: string) =>
@@ -122,9 +121,8 @@ describe("a claim from somebody else's thread", () => {
 
   it('gets nothing when the limit of 20 cuts the claim', async () => {
     addThread(500);
-    const fillers = Array.from({ length: 20 }, (_, i) => claim(`Filler ${i}`));
     const id = await council.createCase();
-    council.answers.push(claimsAnswer(...fillers, fromComment('R1', { severity: 'NIT' })));
+    council.answers.push(claimsAnswer(...fillers(20), fromComment('R1', { severity: 'NIT' })));
 
     await expect(council.orchestrator.run(id)).rejects.toThrow('no answer queued');
 

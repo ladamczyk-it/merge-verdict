@@ -75,6 +75,13 @@ export const claim = (title: string, fields: object = {}) => ({
   ...fields,
 });
 
+export const fromComment = (ref: string, fields: object = {}) =>
+  claim(`From ${ref}`, { sourceComment: ref, ...fields });
+
+/** Claims that fill `count` of the 20 places ahead of any `NIT`. */
+export const fillers = (count: number) =>
+  Array.from({ length: count }, (_, i) => claim(`Filler ${i}`));
+
 export const citation = {
   file: 'src/a.ts',
   startLine: 10,

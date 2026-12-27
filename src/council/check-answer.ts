@@ -1,8 +1,9 @@
 import { RetryableError } from '#src/common/retryable-error.js';
 import { parseDiff, type DiffFiles } from '#src/git/diff-lines.js';
 
-import type { CommentSource } from './comment-budget.js';
 import { allowedDowngrades } from './transitions.js';
+
+import type { CommentSource } from './comment-budget.js';
 
 export function checkAnsweredCodes(askedCodes: string[], answeredCodes: string[]): void {
   const asked = JSON.stringify(askedCodes.toSorted());

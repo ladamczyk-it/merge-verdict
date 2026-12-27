@@ -9,6 +9,7 @@ import {
   checkFollowUps,
   checkProposedSeverity,
 } from './check-answer.js';
+
 import type { CommentSource } from './comment-budget.js';
 
 describe('checkAnsweredCodes', () => {

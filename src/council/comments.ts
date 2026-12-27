@@ -117,32 +117,30 @@ export function claimReplyText(
   ].join('\n\n');
 }
 
+const claimLink = (
+  councilCase: ReviewedCase,
+  { code, severity, githubRootCommentId: commentId }: FinalReview['claims'][number]
+) => {
+  const name = `${code} ${severity}`;
+
+  return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
+};
+
 const linkedClaimsLine = (
   label: string,
   councilCase: ReviewedCase,
   claims: FinalReview['claims']
 ) => {
-  const names = claims.map(({ code, severity, githubRootCommentId: commentId }) => {
-    const name = `${code} ${severity}`;
-
-    return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
-  });
+  const names = claims.map((claim) => claimLink(councilCase, claim));
 
   return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
 };
 
 const fromCommentsLine = (councilCase: ReviewedCase, claims: FinalReview['claims']) => {
-  const names = claims.flatMap(
-    ({ code, severity, githubRootCommentId: commentId, sourceCommentUrl }) => {
-      if (!sourceCommentUrl) {
-        return [];
-      }
-
-      const name = `${code} ${severity}`;
-      const thread = commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
-
-      return `${thread} ([comment](${sourceCommentUrl}))`;
-    }
+  const names = claims.flatMap((claim) =>
+    claim.sourceCommentUrl
+      ? [`${claimLink(councilCase, claim)} ([comment](${claim.sourceCommentUrl}))`]
+      : []
   );
 
   return names.length > 0 && `From comments: ${names.join(', ')}`;
