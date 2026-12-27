@@ -73,7 +73,7 @@ Another attempt at a case after a failure or a crash. It repeats only the turn t
 _Avoid_: Rerun, restart
 
 **Supersede**:
-To end a running case because its pull request has moved on to another commit or base branch.
+To end a running case because its pull request has moved on to another commit or base branch, or went back to draft.
 _Avoid_: Cancel, replace
 
 **Stenographer**:
