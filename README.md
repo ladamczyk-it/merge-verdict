@@ -34,10 +34,13 @@ cp .env.example .env
 docker compose run --rm pr-council claude auth login
 docker compose run --rm pr-council agy login --no-browser
 
-# 4. Build, start, and check health
-docker compose up -d --build
+# 4. Pull the prebuilt image (amd64 / arm64), start, and check health
+docker compose pull
+docker compose up -d
 curl -s http://127.0.0.1:3000/health
 ```
+
+If the GHCR package is private, run `docker login ghcr.io` first. Use `docker compose up -d --build` to build locally instead.
 
 Point your GitHub App webhook (`application/json`) to `https://<your-public-host>/webhooks/github`. Expose **only** `/webhooks/github`—the `/cases` routes have no login.
 
@@ -58,5 +61,6 @@ npm run dev
 - **[Installation Guide](docs/install.md)** — Full GitHub App, Docker, webhook, **Raspberry Pi**, verification, and troubleshooting guide.
 - **[Architecture & Decisions](docs/architecture.md)** — Trust boundaries, Mermaid diagrams (components, debate state machine, case lifecycle), follow-up reviews, and key design decisions.
 - **[Configuration & Operations](docs/configuration.md)** — Env vars, `council.config.yaml`, HTTP routes, upgrades, and maintenance.
+- **[Contributing & Releasing](docs/contributing.md)** — Local dev checks and cutting multi-arch GHCR releases.
 - **[Glossary](GLOSSARY.md)** — Domain terms used across the code and docs.
-- **ADRs**: [0001: `repo` MCP server](docs/adr/0001-roles-read-code-through-our-own-server.md) · [0002: Code decides the verdict](docs/adr/0002-the-code-decides-the-verdict.md) · [0003: Stenographer is code](docs/adr/0003-the-stenographer-is-code.md)
+- **ADRs**: [0001: `repo` MCP server](docs/adr/0001-roles-read-code-through-our-own-server.md) · [0002: Code decides the verdict](docs/adr/0002-the-code-decides-the-verdict.md) · [0003: Stenographer is code](docs/adr/0003-the-stenographer-is-code.md) · [0004: Multi-arch GHCR release](docs/adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)

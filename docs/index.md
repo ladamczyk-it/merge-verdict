@@ -35,8 +35,10 @@ flowchart LR
 - **[Installation Guide](install.md)** — End-to-end setup with Docker Compose, GitHub App setup, CLI authentication, webhook wiring, and **Raspberry Pi** notes.
 - **[Architecture & Decisions](architecture.md)** — Component trust boundaries, debate and case state machines, follow-up reviews, safety guardrails, and a summary of key architectural decisions.
 - **[Configuration & Operations](configuration.md)** — Environment variables, `council.config.yaml` options, HTTP routes, health checks, upgrades, and recovery.
+- **[Contributing & Releasing](contributing.md)** — Local dev checks, cutting a release with `scripts/release.sh`, and the GHCR release workflow.
 - **[Domain Glossary](../GLOSSARY.md)** — Exact project terms (case, claim, turn, deadlock, ruling, verdict, stenographer, carried claim, etc.).
 - **Architecture Decision Records (ADRs)**:
   - [0001: Roles read code only through our own server](adr/0001-roles-read-code-through-our-own-server.md)
   - [0002: The code decides the verdict, not the judge](adr/0002-the-code-decides-the-verdict.md)
   - [0003: The stenographer is code, not an AI role](adr/0003-the-stenographer-is-code.md)
+  - [0004: Release as a multi-arch GHCR image with repo-based Docker Compose](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)

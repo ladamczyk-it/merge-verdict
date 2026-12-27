@@ -116,11 +116,24 @@ docker compose run --rm pr-council agy login --status
 
 Expect `Signed in`.
 
-## 5. Build and start the service
+## 5. Pull and start the service
+
+PR Council is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/pr-council` (currently `0.1.0`; see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
+
+If the GHCR package is **private**, log in once with a GitHub token that has `read:packages`:
 
 ```bash
-docker compose up -d --build
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-username> --password-stdin
 ```
+
+Pull the image and start the container:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+To build from local source instead (e.g., for a custom host UID/GID or unreleased changes), run `docker compose up -d --build`.
 
 Startup automatically runs `npx prisma migrate deploy` to create/update `/data/pr-council.db`.
 
@@ -164,8 +177,8 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
 
    On 64-bit Raspberry Pi OS (`aarch64`), ensure `~/.local/bin/agy` is the **Linux ARM64** binary and executable (`chmod +x ~/.local/bin/agy`). Test it directly on the host (`~/.local/bin/agy --version`) before starting Docker.
 
-2. **Native module builds**:
-   `better-sqlite3` installs during `docker compose up -d --build`. On `node:24-slim` (`arm64`), if no prebuilt binary matches your Node version and compilation fails during `npm ci`, install `python3 make g++` in the build stage of `Dockerfile`.
+2. **Native module builds & prebuilt image**:
+   Using the published `linux/arm64` image (`docker compose pull`) avoids compiling `better-sqlite3` on the Pi. If you build locally with `--build` and `npm ci` fails compiling `better-sqlite3`, install `python3 make g++` in the build stage of `Dockerfile`.
 
 3. **UID/GID**:
    Default Raspberry Pi OS users are typically `1000:1000`, matching the container. Still verify with `id -u` and `id -g`.
@@ -183,7 +196,7 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
    ```
 
 6. **Slow networks / CPU**:
-   The first build takes longer on a Pi. Runtime CPU/RAM usage is low because the heavy LLM inference happens remotely on Anthropic/Google servers. If CLI calls time out on a slow connection, raise `retry.cli_timeout_seconds` in `council.config.yaml` (maximum `480`).
+   Pulling the prebuilt GHCR image is much faster than building locally on a Pi. Runtime CPU/RAM usage is low because the heavy LLM inference happens remotely on Anthropic/Google servers. If CLI calls time out on a slow connection, raise `retry.cli_timeout_seconds` in `council.config.yaml` (maximum `480`).
 
 7. **Boot persistence**:
    `docker-compose.yml` sets `restart: unless-stopped`, so the container comes back automatically after a Pi reboot once Docker starts.

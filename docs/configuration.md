@@ -7,6 +7,7 @@ Configured in `.env` (loaded at startup):
 | Variable                     | Required | Default                                               | Description                                                                                                              |
 | ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
+| `PR_COUNCIL_VERSION`         | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/pr-council`. Set in `.env` only, not your shell.                      |
 | `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/pr-council.db`. Local dev: `file:./var/dev.db`.                               |
 | `COUNCIL_CONFIG_PATH`        | No       | `./council.config.yaml`                               | Path to YAML configuration file.                                                                                         |
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
@@ -98,17 +99,18 @@ docker compose up -d --force-recreate
 
 ## Day-to-day operations
 
-| Task                                                     | Command                                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Start / apply repo code updates                          | `docker compose up -d --build` _(without `--build`, the old image keeps running)_ |
-| Apply `council.config.yaml` or host `agy` binary updates | `docker compose up -d --force-recreate`                                           |
-| Tail logs                                                | `docker compose logs -f pr-council`                                               |
-| List permanently failed cases                            | `curl -s "http://127.0.0.1:3000/cases?status=FAILED_PERMANENT"`                   |
-| Retry a failed case                                      | `curl -X POST http://127.0.0.1:3000/cases/<id>/retry`                             |
-| Check Claude login expiry                                | `docker compose run --rm pr-council claude auth status`                           |
-| Check `agy` login status                                 | `docker compose run --rm pr-council agy login --status`                           |
-| Re-authenticate Claude Code                              | `docker compose run --rm pr-council claude auth login`                            |
-| Re-authenticate `agy`                                    | `docker compose run --rm pr-council agy login --no-browser`                       |
+| Task                                                     | Command                                                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Start / upgrade to a released image                      | `docker compose pull && docker compose up -d`                                        |
+| Build and run local source changes                       | `docker compose up -d --build` _(without `--build`, the cached image keeps running)_ |
+| Apply `council.config.yaml` or host `agy` binary updates | `docker compose up -d --force-recreate`                                              |
+| Tail logs                                                | `docker compose logs -f pr-council`                                                  |
+| List permanently failed cases                            | `curl -s "http://127.0.0.1:3000/cases?status=FAILED_PERMANENT"`                      |
+| Retry a failed case                                      | `curl -X POST http://127.0.0.1:3000/cases/<id>/retry`                                |
+| Check Claude login expiry                                | `docker compose run --rm pr-council claude auth status`                              |
+| Check `agy` login status                                 | `docker compose run --rm pr-council agy login --status`                              |
+| Re-authenticate Claude Code                              | `docker compose run --rm pr-council claude auth login`                               |
+| Re-authenticate `agy`                                    | `docker compose run --rm pr-council agy login --no-browser`                          |
 
 ### What persists in `data/`
 
