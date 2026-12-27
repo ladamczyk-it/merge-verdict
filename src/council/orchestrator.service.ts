@@ -24,7 +24,13 @@ import {
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
 import { selectComments, type SelectedComments } from './comment-budget.js';
-import { finalReviewText, followUpText, noticeText, replyText } from './comments.js';
+import {
+  claimReplyText,
+  finalReviewText,
+  followUpText,
+  noticeText,
+  replyText,
+} from './comments.js';
 import { firstTurnRows } from './first-turn.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 import { StenographerService } from './stenographer.service.js';
@@ -463,7 +469,7 @@ export class OrchestratorService {
     return true;
   }
 
-  /** Turn 1: a new claim gets a thread, an old one a reply in the thread it has. */
+  /** Turn 1: a claim without a thread gets one, any other a reply in the thread it has. */
   private async openThreads(loaded: LoadedCase): Promise<boolean> {
     const unposted = loaded.claims.filter(
       ({ githubThreadId, isExistingThread }) => githubThreadId === null || isExistingThread
@@ -475,7 +481,7 @@ export class OrchestratorService {
       }
 
       if (claim.isExistingThread) {
-        await this.publishFollowUp(loaded, claim);
+        await this.replyInThread(loaded, claim);
       } else {
         const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
         await this.docket.saveThread(claim.id, thread);
@@ -485,19 +491,29 @@ export class OrchestratorService {
     return true;
   }
 
-  private async publishFollowUp(loaded: LoadedCase, claim: Claim): Promise<void> {
-    // The answer was checked before it was saved, and every old claim has one.
-    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
-    const followUp = followUps!.find(({ code }) => code === claim.code)!;
-    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+  private async replyInThread(loaded: LoadedCase, claim: Claim): Promise<void> {
+    // Only an old claim has a follow-up answer; one from a comment is introduced instead.
+    const body =
+      claim.followUpStatus === null
+        ? claimReplyText(loaded, claim)
+        : this.followUpReply(loaded, claim);
 
-    await this.github.reply(loaded, claim, 1, followUpText(loaded, followUp, original));
+    await this.github.reply(loaded, claim, 1, body);
 
     if (isDropped(claim.status)) {
       await this.resolveThreadOf(claim);
     } else if (claim.isCouncilThread) {
       await this.github.reopenThread(claim.githubThreadId!);
     }
+  }
+
+  private followUpReply(loaded: LoadedCase, claim: Claim): string {
+    // The answer was checked before it was saved, and every old claim has one.
+    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
+    const followUp = followUps!.find(({ code }) => code === claim.code)!;
+    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+
+    return followUpText(loaded, followUp, original);
   }
 
   private async publishAnswer(

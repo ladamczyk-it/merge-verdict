@@ -105,6 +105,18 @@ export function followUpText(
   ].join('\n\n');
 }
 
+/** The prosecutor's reply in a thread that a claim came from. */
+export function claimReplyText(
+  councilCase: ReviewedCase,
+  { code, severity, title, objection }: Pick<Claim, 'code' | 'severity' | 'title' | 'objection'>
+): string {
+  return [
+    roleLabels.PROSECUTOR,
+    `**${code} (${severity}): ${title.replace(/\s+/g, ' ')}** (Case ${councilCase.id})`,
+    objection,
+  ].join('\n\n');
+}
+
 const linkedClaimsLine = (
   label: string,
   councilCase: ReviewedCase,

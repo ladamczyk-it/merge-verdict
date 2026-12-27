@@ -181,10 +181,10 @@ const review = (id: number, login: string, body: string): FakeComment =>
 const fromComment = (ref: string, fields: object = {}) =>
   claim(`From ${ref}`, { sourceComment: ref, ...fields });
 
-/** Turn 1 is saved before posting. Posting a claim from a thread is not built yet. */
+/** Runs through turn 1; turn 2 has no answer queued. */
 const runClaims = async (id: number, ...claims: object[]) => {
   council.answers.push(claimsAnswer(...claims));
-  await Promise.allSettled([council.orchestrator.run(id)]);
+  await expect(council.orchestrator.run(id)).rejects.toThrow('no answer queued');
 };
 
 const opened = {
@@ -368,9 +368,10 @@ describe('comments the summary reports', () => {
     const huge = `\`\`\`suggestion\n${'\u{1F600}\n'.repeat(3300)}\`\`\``;
     council.github.threads.push(thread(comment(500, 'ann', Array(5).fill(huge).join('\n'))));
     const id = await council.createCase();
-    council.answers.push(answer);
+    // The prosecutor raised no claim, so the judge is next either way.
+    council.answers.push(answer, verdict('Done.'));
 
-    await Promise.allSettled([council.orchestrator.run(id)]);
+    await council.orchestrator.run(id);
 
     await expect(savedScope(id)).resolves.toMatchObject({ commentsLeftOut: 1 });
   });

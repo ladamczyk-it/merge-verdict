@@ -1,4 +1,4 @@
-import { finalReviewText, followUpText } from './comments.js';
+import { claimReplyText, finalReviewText, followUpText } from './comments.js';
 
 const councilCase = { id: 12, repo: 'acme/shop', prNumber: 7 };
 const reason = 'The check is still not there.';
@@ -23,6 +23,21 @@ describe('followUpText', () => {
     );
 
     expect(body).toContain('[C1](https://github.com/acme/shop/pull/7#discussion_r345)');
+  });
+});
+
+describe('claimReplyText', () => {
+  it('introduces a claim from a comment as the prosecutor, its title on one line', () => {
+    const body = claimReplyText(councilCase, {
+      code: 'C4',
+      severity: 'WARNING',
+      title: 'Total is\r\n\n# never checked',
+      objection: 'The total can be negative.',
+    });
+
+    expect(body).toBe(
+      '🔍 Prosecutor\n\n**C4 (WARNING): Total is # never checked** (Case 12)\n\nThe total can be negative.'
+    );
   });
 });
 
