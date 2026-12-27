@@ -66,7 +66,7 @@ interface FinalReview {
     Claim,
     'code' | 'status' | 'severity' | 'proposedSeverity' | 'githubRootCommentId'
   > &
-    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly'>>)[];
+    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly' | 'sourceCommentUrl'>>)[];
   scope: ReviewScope;
   summary: string;
 }
@@ -117,6 +117,23 @@ const linkedClaimsLine = (
   });
 
   return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
+};
+
+const fromCommentsLine = (councilCase: ReviewedCase, claims: FinalReview['claims']) => {
+  const names = claims.flatMap(
+    ({ code, severity, githubRootCommentId: commentId, sourceCommentUrl }) => {
+      if (!sourceCommentUrl) {
+        return [];
+      }
+
+      const name = `${code} ${severity}`;
+      const thread = commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
+
+      return `${thread} ([comment](${sourceCommentUrl}))`;
+    }
+  );
+
+  return names.length > 0 && `From comments: ${names.join(', ')}`;
 };
 
 const isFixed = ({ status, followUpStatus, isFixOnly }: FinalReview['claims'][number]) =>
@@ -175,6 +192,8 @@ const overLimitLine = (severities: string[]) => {
   );
 };
 
+const countLine = (label: string, count = 0) => count > 0 && `${label}: ${count}`;
+
 export function finalReviewText(councilCase: ReviewedCase, review: FinalReview): string {
   const { event, verdictSource, claims, scope, summary } = review;
   const lines = [
@@ -187,12 +206,15 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
     linkedClaimsLine('Fixed', councilCase, claims.filter(isFixed)),
     duplicatesLine(claims),
     droppedClaimsLine(claims),
+    fromCommentsLine(councilCase, claims),
     !scope.isIncremental &&
       scope.coverage.full + scope.coverage.partial === 0 &&
       'No file could be reviewed',
     unreviewedFilesLine(scope.coverage),
     ignoredFilesLine(scope),
     overLimitLine(scope.droppedSeverities),
+    countLine('Comments not taken up', scope.commentsNotTakenUp),
+    countLine('Comments left out for size', scope.commentsLeftOut),
   ];
 
   return [

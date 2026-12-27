@@ -16,6 +16,8 @@ export interface ReviewScope {
   // Older cases have neither.
   isIncremental?: boolean;
   fullDiffReason?: FullDiffReason;
+  commentsNotTakenUp?: number; // chosen other comments that no kept claim or thread names
+  commentsLeftOut?: number; // for size
 }
 
 const askedStatuses: Record<RoleType, ClaimStatus[]> = {

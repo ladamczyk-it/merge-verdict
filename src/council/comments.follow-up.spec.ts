@@ -40,7 +40,12 @@ const claim = (code: string, fields: Partial<ReviewClaim>): ReviewClaim => ({
 });
 
 /** The bullets of the final review, without the one that says how it was decided. */
-const bullets = (...claims: ReviewClaim[]) =>
+const bullets = (...claims: ReviewClaim[]) => bulletsWithScope({}, ...claims);
+
+const bulletsWithScope = (
+  scope: Partial<Parameters<typeof finalReviewText>[1]['scope']>,
+  ...claims: ReviewClaim[]
+) =>
   finalReviewText(councilCase, {
     event: 'APPROVE',
     verdictSource: 'CONSENSUS',
@@ -49,6 +54,7 @@ const bullets = (...claims: ReviewClaim[]) =>
       coverage: { full: 2, partial: 0, ignored: 0, too_large: 0, binary: 0 },
       ignoredFiles: [],
       droppedSeverities: [],
+      ...scope,
     },
     summary: 'Done.',
   })
@@ -97,5 +103,73 @@ describe('finalReviewText over an incremental diff without new code', () => {
     });
 
     expect(body).not.toContain('No file could be reviewed');
+  });
+});
+
+const threadUrl = 'https://github.com/acme/shop/pull/7#discussion_r345';
+const issueCommentUrl = 'https://github.com/acme/shop/pull/7#issuecomment-901';
+const reviewUrl = 'https://github.com/acme/shop/pull/7#pullrequestreview-902';
+
+describe('finalReviewText with claims from comments', () => {
+  it('links the thread and the comment of an open claim', () => {
+    const lines = bullets(
+      claim('C1', {
+        status: 'SUSTAINED',
+        githubRootCommentId: 345n,
+        sourceCommentUrl: issueCommentUrl,
+      }),
+      claim('C2', { status: 'SUSTAINED', githubRootCommentId: 346n, sourceCommentUrl: null })
+    );
+
+    expect(lines).toStrictEqual([
+      `- Still open: 2 ([C1 WARNING](${threadUrl}), [C2 WARNING](https://github.com/acme/shop/pull/7#discussion_r346))`,
+      `- From comments: [C1 WARNING](${threadUrl}) ([comment](${issueCommentUrl}))`,
+    ]);
+  });
+
+  it('links the thread and the comment of a dropped claim beside an open one', () => {
+    const lines = bullets(
+      claim('C1', {
+        status: 'SUSTAINED',
+        githubRootCommentId: 345n,
+        sourceCommentUrl: issueCommentUrl,
+      }),
+      claim('C2', { githubRootCommentId: 346n, sourceCommentUrl: reviewUrl })
+    );
+
+    expect(lines).toStrictEqual([
+      `- Still open: 1 ([C1 WARNING](${threadUrl}))`,
+      '- Dropped: 1',
+      `- From comments: [C1 WARNING](${threadUrl}) ([comment](${issueCommentUrl})), [C2 WARNING](https://github.com/acme/shop/pull/7#discussion_r346) ([comment](${reviewUrl}))`,
+    ]);
+  });
+
+  it('links only the comment of a claim without a thread', () => {
+    const lines = bullets(claim('C1', { sourceCommentUrl: reviewUrl }));
+
+    expect(lines).toStrictEqual([
+      '- Dropped: 1',
+      `- From comments: C1 WARNING ([comment](${reviewUrl}))`,
+    ]);
+  });
+});
+
+describe('finalReviewText about the other comments', () => {
+  it('counts the comments not taken up', () => {
+    expect(bulletsWithScope({ commentsNotTakenUp: 4 })).toStrictEqual([
+      '- Comments not taken up: 4',
+    ]);
+  });
+
+  it('counts the comments left out for size', () => {
+    expect(bulletsWithScope({ commentsLeftOut: 2 })).toStrictEqual([
+      '- Comments left out for size: 2',
+    ]);
+  });
+});
+
+describe('finalReviewText without other comments to report', () => {
+  it.each([{}, { commentsNotTakenUp: 0, commentsLeftOut: 0 }])('prints no line for %o', (scope) => {
+    expect(bulletsWithScope(scope)).toStrictEqual([]);
   });
 });
