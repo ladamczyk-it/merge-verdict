@@ -7,10 +7,15 @@ import type { ReviewEvent } from '#src/github/github.service.js';
 export const claimLimit = 20;
 export const ignoredFileLimit = 50;
 
+export type FullDiffReason = 'base_changed' | 'incomplete_prior' | 'inseparable';
+
 export interface ReviewScope {
   coverage: PreflightFacts['coverage'];
   ignoredFiles: string[]; // from facts.files, at most 50
   droppedSeverities: string[]; // one per claim over the limit of 20
+  // Older cases have neither.
+  isIncremental?: boolean;
+  fullDiffReason?: FullDiffReason;
 }
 
 const askedStatuses: Record<RoleType, ClaimStatus[]> = {
@@ -58,6 +63,19 @@ export function allowedDowngrades(severity: string, blockOnSeverities: string[])
   return lower.filter((candidate) => !blockOnSeverities.includes(candidate));
 }
 
+export function isReadingComplete(scope: ReviewScope, blockOnSeverities: string[]): boolean {
+  const { full, partial, too_large: tooLarge, binary } = scope.coverage;
+
+  const isDroppedBlocking = scope.droppedSeverities.some((severity) =>
+    blockOnSeverities.includes(severity)
+  );
+
+  // An incremental diff can be empty: it only follows a complete reading.
+  const isAnythingRead = scope.isIncremental === true || full + partial > 0;
+
+  return partial + tooLarge + binary === 0 && !isDroppedBlocking && isAnythingRead;
+}
+
 export function decideVerdict(
   claims: { status: ClaimStatus; severity: string }[],
   scope: ReviewScope,
@@ -77,8 +95,5 @@ export function decideVerdict(
     return 'REQUEST_CHANGES';
   }
 
-  const { full, partial, too_large: tooLarge, binary } = scope.coverage;
-  const isPartlyUnread = partial + tooLarge + binary > 0 || full + partial === 0;
-
-  return isPartlyUnread || scope.droppedSeverities.some(blocks) ? 'COMMENT' : 'APPROVE';
+  return isReadingComplete(scope, blockOnSeverities) ? 'APPROVE' : 'COMMENT';
 }

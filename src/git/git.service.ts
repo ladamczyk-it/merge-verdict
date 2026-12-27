@@ -16,12 +16,19 @@ import { type DiffFiles, parseDiff, splitDiff } from './diff-lines.js';
 import { fitDiff } from './fit-diff.js';
 import { buildPreflightFacts, parseNumstat, type PreflightFacts } from './preflight-facts.js';
 
+interface Diff {
+  text: string;
+  facts: PreflightFacts;
+  files: DiffFiles;
+}
+
 interface CheckoutTarget {
   caseId: number;
   repo: string; // "owner/name"
   prNumber: number;
   baseSha: string;
   headSha: string;
+  previousHeadSha?: string;
   token: string;
 }
 
@@ -29,6 +36,7 @@ const clonesRoot = '/tmp/pr-council';
 // shortcut: fixed limits on what a checkout expands; make them config when a real repository hits one.
 const maximumTreeEntries = 100_000;
 const maximumTreeBytes = 1024 ** 3;
+const deepeningSteps = [200, 1000, 5000];
 const gitSettings = [
   'core.symlinks=false',
   'core.hooksPath=/dev/null',
@@ -56,12 +64,22 @@ const assertValidShas = (baseSha: string, headSha: string): void => {
   }
 };
 
-const assertValidTarget = ({ repo, baseSha, headSha }: CheckoutTarget): void => {
+const assertValidPreviousHeadSha = (previousHeadSha: string): void => {
+  if (!shaPattern.test(previousHeadSha)) {
+    throw new Error('previousHeadSha must be 40 lowercase hex characters');
+  }
+};
+
+const assertValidTarget = ({ repo, baseSha, headSha, previousHeadSha }: CheckoutTarget): void => {
   if (!repoPattern.test(repo)) {
     throw new Error(`invalid repository name: ${JSON.stringify(repo)}`);
   }
 
   assertValidShas(baseSha, headSha);
+
+  if (previousHeadSha !== undefined) {
+    assertValidPreviousHeadSha(previousHeadSha);
+  }
 };
 
 // Only the key's URL gets the header, so no other host sees the token.
@@ -177,6 +195,20 @@ const git = (
     });
   });
 
+/** For the git commands that say "no" with exit code 1. */
+const gitUnlessNo = (
+  directory: string,
+  args: string[],
+  signal: AbortSignal
+): Promise<string | undefined> =>
+  git(directory, args, signal).catch((error: unknown) => {
+    if (error instanceof GitFailure && error.exitCode === 1) {
+      return undefined;
+    }
+
+    throw error;
+  });
+
 // In a shallow clone `merge-base` can answer a commit that is too old. The answer holds when the
 // history was cut at none of the commits between it and the two sides.
 const isMergeBaseProven = async (
@@ -185,15 +217,7 @@ const isMergeBaseProven = async (
   headSha: string,
   signal: AbortSignal
 ): Promise<boolean> => {
-  const mergeBase = await git(directory, ['merge-base', baseSha, headSha], signal).catch(
-    (error: unknown) => {
-      if (error instanceof GitFailure && error.exitCode === 1) {
-        return;
-      }
-
-      throw error;
-    }
-  );
+  const mergeBase = await gitUnlessNo(directory, ['merge-base', baseSha, headSha], signal);
   // Git removes the file once the history is complete.
   const shallow = existsSync(`${directory}/.git/shallow`)
     ? await readFile(`${directory}/.git/shallow`, 'utf8')
@@ -219,6 +243,96 @@ const isMergeBaseProven = async (
   const cutAt = new Set(shallow.trim().split('\n'));
 
   return !newer.split('\n').some((commit) => cutAt.has(commit));
+};
+
+// Never ends the case for what GitHub no longer has or cannot relate: the diff falls back.
+const fetchEarlierHead = async (
+  fetch: (depth: string, ...refs: string[]) => Promise<string>,
+  directory: string,
+  baseSha: string,
+  headSha: string,
+  previousHeadSha: string,
+  signal: AbortSignal
+): Promise<void> => {
+  let depth = 50;
+  try {
+    await fetch(`--depth=${depth}`, previousHeadSha);
+  } catch (error) {
+    if (error instanceof GitFailure && error.message.includes('not our ref')) {
+      return;
+    }
+
+    throw error;
+  }
+
+  const deepenings = [...deepeningSteps];
+  try {
+    while (!(
+      (await isMergeBaseProven(directory, previousHeadSha, headSha, signal)) &&
+      (await isMergeBaseProven(directory, baseSha, previousHeadSha, signal))
+    )) {
+      const commits = deepenings.shift();
+      if (!commits) {
+        return;
+      }
+
+      // Not --deepen: it adds nothing behind a commit that no ref reaches, as after a force push.
+      depth += commits;
+      await fetch(`--depth=${depth}`, baseSha, headSha, previousHeadSha);
+    }
+  } catch (error) {
+    // No shared history ends a case for the base, but not for the earlier head.
+    if (!(error instanceof UnreviewableError)) {
+      throw error;
+    }
+  }
+};
+
+// Where the diff of the new changes starts: a commit or a tree. None when the changes of the PR
+// cannot be told apart from what was merged into it.
+const incrementalStart = async (
+  directory: string,
+  baseSha: string,
+  headSha: string,
+  previousHeadSha: string,
+  signal: AbortSignal
+): Promise<string | undefined> => {
+  const yes = async (args: string[]) => (await gitUnlessNo(directory, args, signal)) !== undefined;
+
+  const isProven = (sha: string) =>
+    isMergeBaseProven(directory, baseSha, sha, signal).catch((error: unknown) => {
+      // No shared history at all.
+      if (error instanceof UnreviewableError) {
+        return false;
+      }
+
+      throw error;
+    });
+
+  if (
+    !(await yes(['cat-file', '-e', previousHeadSha])) ||
+    !(await isProven(headSha)) ||
+    !(await isProven(previousHeadSha)) ||
+    !(await yes(['merge-base', '--is-ancestor', previousHeadSha, headSha]))
+  ) {
+    return undefined;
+  }
+
+  const mergeBase = (await git(directory, ['merge-base', baseSha, headSha], signal)).trim();
+
+  // Nothing was merged in since the earlier head.
+  if (await yes(['merge-base', '--is-ancestor', mergeBase, previousHeadSha])) {
+    return previousHeadSha;
+  }
+
+  // Exit code 1 is a conflict.
+  const tree = await gitUnlessNo(
+    directory,
+    ['merge-tree', '--write-tree', '--no-messages', previousHeadSha, mergeBase],
+    signal
+  );
+
+  return tree?.trim();
 };
 
 const assertTreeFits = async (
@@ -286,7 +400,7 @@ export class GitService implements OnModuleDestroy {
       await mkdir(`${directory}/.git/info`, { recursive: true });
       await writeFile(
         `${directory}/.git/info/attributes`,
-        '* !diff !text !eol !ident !filter !working-tree-encoding\n'
+        '* !diff !merge !text !eol !ident !filter !working-tree-encoding\n'
       );
       const clone = directory;
       const fetch = (depth: string, ...refs: string[]) =>
@@ -308,7 +422,7 @@ export class GitService implements OnModuleDestroy {
       await git(directory, ['cat-file', '-e', headSha], signal).catch(() =>
         fetch('--depth=50', headSha)
       );
-      const deepenings = [200, 1000, 5000];
+      const deepenings = [...deepeningSteps];
       while (!(await isMergeBaseProven(directory, baseSha, headSha, signal))) {
         const commits = deepenings.shift();
         if (!commits) {
@@ -316,6 +430,9 @@ export class GitService implements OnModuleDestroy {
         }
 
         await fetch(`--deepen=${commits}`, baseSha, headSha);
+      }
+      if (target.previousHeadSha !== undefined) {
+        await fetchEarlierHead(fetch, clone, baseSha, headSha, target.previousHeadSha, signal);
       }
       await assertTreeFits(directory, headSha, signal);
       await git(directory, ['checkout', '--detach', headSha], signal);
@@ -341,38 +458,59 @@ export class GitService implements OnModuleDestroy {
     }
   }
 
-  async diff(
-    directory: string,
-    baseSha: string,
-    headSha: string
-  ): Promise<{ text: string; facts: PreflightFacts; files: DiffFiles }> {
+  async diff(directory: string, baseSha: string, headSha: string): Promise<Diff> {
     assertValidShas(baseSha, headSha);
     // One limit for all the git steps together.
     const signal = AbortSignal.timeout(60_000);
-    const {
-      ignore_globs: ignoreGlobs,
-      max_diff_bytes: byteLimit,
-      context_lines: contextLines,
-    } = this.config.diff;
-    // A glob without a folder means that file name in any folder.
-    const exclusions = ignoreGlobs.map(
-      (glob) => `:(exclude,glob)${glob.includes('/') ? '' : '**/'}${glob}`
-    );
-    const run = (args: string[], pathspecs: string[] = exclusions) =>
-      git(
-        directory,
-        [
-          'diff',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--ignore-submodules=none',
-          ...args,
-          `${baseSha}...${headSha}`,
-          '--',
-          ...pathspecs,
-        ],
-        signal
-      );
+
+    return this.pullRequestDiff(directory, baseSha, headSha, signal);
+  }
+
+  /** `diff`, but with the text and the facts of what the PR changed since `previousHeadSha`. */
+  async diffFollowUp(
+    directory: string,
+    baseSha: string,
+    headSha: string,
+    previousHeadSha: string
+  ): Promise<Diff & { isIncremental: boolean }> {
+    assertValidShas(baseSha, headSha);
+    assertValidPreviousHeadSha(previousHeadSha);
+    // One limit for all the git steps together.
+    const signal = AbortSignal.timeout(60_000);
+    const whole = await this.pullRequestDiff(directory, baseSha, headSha, signal);
+    const start = await incrementalStart(directory, baseSha, headSha, previousHeadSha, signal);
+
+    if (start === undefined) {
+      return { ...whole, isIncremental: false };
+    }
+
+    const since = await this.rangeDiff(directory, [start, headSha], signal);
+
+    return { ...since, files: whole.files, isIncremental: true };
+  }
+
+  private async pullRequestDiff(
+    directory: string,
+    baseSha: string,
+    headSha: string,
+    signal: AbortSignal
+  ): Promise<Diff> {
+    const range = [`${baseSha}...${headSha}`];
+    const { text, facts } = await this.rangeDiff(directory, range, signal);
+    // Always 3, so the lines a comment can point at do not change with the setting.
+    const patch = await this.runDiff(directory, range, ['--find-renames', '-U3'], signal);
+
+    return { text, facts, files: parseDiff(patch) };
+  }
+
+  private async rangeDiff(
+    directory: string,
+    range: string[],
+    signal: AbortSignal
+  ): Promise<Omit<Diff, 'files'>> {
+    const { max_diff_bytes: byteLimit, context_lines: contextLines } = this.config.diff;
+    const run = (args: string[], pathspecs?: string[]) =>
+      this.runDiff(directory, range, args, signal, pathspecs);
     const changes = async (renames: string, pathspecs?: string[]) =>
       parseNumstat(await run([renames, '--numstat', '-z'], pathspecs));
     // Without rename detection: with it, the two lists can pair a new file with different sources.
@@ -389,10 +527,37 @@ export class GitService implements OnModuleDestroy {
     const { text, fits } = fitDiff(readable, byteLimit);
     const facts = buildPreflightFacts({ allChanges: ignoredChanges, reviewedChanges, fits });
 
-    // Always 3, so the lines a comment can point at do not change with the setting.
-    const files = parseDiff(await run(['--find-renames', '-U3']));
+    return { text, facts };
+  }
 
-    return { text, facts, files };
+  private runDiff(
+    directory: string,
+    range: string[],
+    args: string[],
+    signal: AbortSignal,
+    pathspecs: string[] = this.exclusions()
+  ): Promise<string> {
+    return git(
+      directory,
+      [
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--ignore-submodules=none',
+        ...args,
+        ...range,
+        '--',
+        ...pathspecs,
+      ],
+      signal
+    );
+  }
+
+  // A glob without a folder means that file name in any folder.
+  private exclusions(): string[] {
+    return this.config.diff.ignore_globs.map(
+      (glob) => `:(exclude,glob)${glob.includes('/') ? '' : '**/'}${glob}`
+    );
   }
 
   async remove(directory: string): Promise<void> {

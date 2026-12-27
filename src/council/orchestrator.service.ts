@@ -30,7 +30,9 @@ import {
   decideVerdict,
   ignoredFileLimit,
   isDropped,
+  isReadingComplete,
   nextRole,
+  type FullDiffReason,
   type ReviewScope,
 } from './transitions.js';
 
@@ -45,6 +47,9 @@ type Diff = Awaited<ReturnType<GitService['diff']>>;
 
 interface Clone extends Diff {
   path: string;
+  history: CaseHistory;
+  isIncremental?: boolean;
+  fullDiffReason?: FullDiffReason;
 }
 
 // What the checked answer of a later turn holds, whichever role wrote it.
@@ -78,7 +83,12 @@ const withAnswers = (claims: Claim[], answers: { code: string; status: ClaimStat
   }));
 };
 
-const scopeOf = (facts: Diff['facts'], droppedSeverities: string[]): ReviewScope => ({
+const scopeOf = (
+  { facts, isIncremental, fullDiffReason }: Clone,
+  droppedSeverities: string[]
+): ReviewScope => ({
+  isIncremental,
+  fullDiffReason,
   coverage: facts.coverage,
   ignoredFiles: facts.files
     .filter(({ inDiff }) => inDiff === 'ignored')
@@ -96,6 +106,27 @@ const savedScope = ({ id, events }: LoadedCase): ReviewScope => {
   }
 
   return scope;
+};
+
+// The same answer on every run of a case, so a resumed run shows the later turns the same diff.
+const whichDiff = (
+  { baseRef }: LoadedCase,
+  { lastSummary }: CaseHistory,
+  blockOnSeverities: string[]
+): { previousHeadSha?: string; fullDiffReason?: FullDiffReason } => {
+  if (!lastSummary) {
+    return {};
+  }
+
+  if (lastSummary.baseRef !== baseRef) {
+    return { fullDiffReason: 'base_changed' };
+  }
+
+  if (!isReadingComplete(savedScope(lastSummary), blockOnSeverities)) {
+    return { fullDiffReason: 'incomplete_prior' };
+  }
+
+  return { previousHeadSha: lastSummary.headSha };
 };
 
 const checkAsked = (claims: Claim[], role: RoleType, answers: { code: string }[]): void =>
@@ -163,8 +194,15 @@ export class OrchestratorService {
         }
 
         if (!clone) {
-          path = await this.checkout(loaded);
-          clone = { path, ...(await this.git.diff(path, loaded.baseSha, loaded.headSha)) };
+          const history = await this.docket.loadHistory(loaded);
+          const { previousHeadSha, fullDiffReason } = whichDiff(
+            loaded,
+            history,
+            this.config.block_on_severities
+          );
+          path = await this.checkout(loaded, previousHeadSha);
+          const diff = await this.readDiff(path, loaded, previousHeadSha);
+          clone = { path, history, fullDiffReason, ...diff };
         }
 
         if (!(await this.takeTurn(loaded, clone))) {
@@ -218,7 +256,7 @@ export class OrchestratorService {
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
     // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
-    const history = loaded.currentTurn === 0 ? await this.docket.loadHistory(loaded) : undefined;
+    const history = loaded.currentTurn === 0 ? clone.history : undefined;
     const oldClaims = history ? carryClaims(history) : [];
     const opener = clone.text === '' && oldClaims.length === 0 ? 'JUDGE' : 'PROSECUTOR';
     const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
@@ -258,7 +296,7 @@ export class OrchestratorService {
       return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
     }
 
-    const prompt = evaluationPrompt(loaded, loaded.claims, clone.text);
+    const prompt = evaluationPrompt(loaded, loaded.claims, clone.text, clone);
     const payload = await this.runner.run('evaluation', prompt, clone.path);
     checkAsked(loaded.claims, role, payload.evaluations);
     const nextRoleAfter = next(withAnswers(loaded.claims, payload.evaluations));
@@ -267,8 +305,15 @@ export class OrchestratorService {
   }
 
   private async judgeTurn(loaded: LoadedCase, clone: Clone, turn: number): Promise<boolean> {
-    const scope = turn === 1 ? scopeOf(clone.facts, []) : savedScope(loaded);
-    const prompt = verdictPrompt(loaded, loaded.claims, loaded.events, scope.coverage, clone.text);
+    const scope = turn === 1 ? scopeOf(clone, []) : savedScope(loaded);
+    const prompt = verdictPrompt(
+      loaded,
+      loaded.claims,
+      loaded.events,
+      scope.coverage,
+      clone.text,
+      clone
+    );
     const answer = await this.runner.run('verdict', prompt, clone.path);
     checkAsked(loaded.claims, 'JUDGE', answer.verdicts);
     const claims = withAnswers(loaded.claims, answer.verdicts);
@@ -453,10 +498,36 @@ export class OrchestratorService {
     }
   }
 
-  private async checkout({ id, repo, prNumber, baseSha, headSha }: LoadedCase): Promise<string> {
+  private async checkout(
+    { id, repo, prNumber, baseSha, headSha }: LoadedCase,
+    previousHeadSha?: string
+  ): Promise<string> {
     const token = await this.github.getToken();
 
-    return this.git.checkout({ caseId: id, repo, prNumber, baseSha, headSha, token });
+    return this.git.checkout({
+      caseId: id,
+      repo,
+      prNumber,
+      baseSha,
+      headSha,
+      previousHeadSha,
+      token,
+    });
+  }
+
+  /** What the PR changed since `previousHeadSha`, or all of it without one. */
+  private async readDiff(
+    path: string,
+    { baseSha, headSha }: LoadedCase,
+    previousHeadSha?: string
+  ): Promise<Diff & Pick<Clone, 'isIncremental' | 'fullDiffReason'>> {
+    if (previousHeadSha === undefined) {
+      return this.git.diff(path, baseSha, headSha);
+    }
+
+    const followUp = await this.git.diffFollowUp(path, baseSha, headSha, previousHeadSha);
+
+    return followUp.isIncremental ? followUp : { ...followUp, fullDiffReason: 'inseparable' };
   }
 
   private async claimsTurn(
@@ -466,10 +537,10 @@ export class OrchestratorService {
     next: (claims: { status: ClaimStatus }[]) => RoleType
   ): Promise<boolean> {
     const { facts, text, files } = clone;
-    const prompt = claimsPrompt(loaded, facts, text, oldClaims);
+    const prompt = claimsPrompt(loaded, facts, text, oldClaims, clone);
     const answer = await this.runner.run('claims', prompt, clone.path);
     checkFollowUps(oldClaims, answer.followUps);
-    checkClaimFiles(answer.claims, text);
+    checkClaimFiles(answer.claims, text, files);
     checkClaimLines(answer.claims);
     const { newClaims, droppedSeverities } = firstTurnRows(answer, oldClaims, files);
 
@@ -477,7 +548,7 @@ export class OrchestratorService {
       turn: 1,
       role: 'PROSECUTOR',
       nextRole: next(newClaims),
-      payload: { ...answer, scope: scopeOf(facts, droppedSeverities) },
+      payload: { ...answer, scope: scopeOf(clone, droppedSeverities) },
       newClaims,
     });
   }

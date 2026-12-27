@@ -1,4 +1,5 @@
 import { RetryableError } from '#src/common/retryable-error.js';
+import { parseDiff } from '#src/git/diff-lines.js';
 
 import {
   checkAnsweredCodes,
@@ -33,16 +34,31 @@ const diffText = [
   '',
 ].join('\n');
 
+const wholeFiles = parseDiff(diffText);
+
 describe('checkClaimFiles', () => {
   it('passes a claim on a file in the diff text', () => {
-    expect(() => checkClaimFiles([{ file: 'src/a.ts' }], diffText)).not.toThrow();
+    expect(() => checkClaimFiles([{ file: 'src/a.ts' }], diffText, wholeFiles)).not.toThrow();
   });
 
   // The facts list ignored files such as a lockfile, but the diff text has no section for them.
   it.each(['src/b.ts', 'package-lock.json'])('throws for a claim on %s', (file) => {
-    expect(() => checkClaimFiles([{ file: 'src/a.ts' }, { file }], diffText)).toThrow(
+    expect(() => checkClaimFiles([{ file: 'src/a.ts' }, { file }], diffText, wholeFiles)).toThrow(
       RetryableError
     );
+  });
+
+  // The last push put the file back as the base has it.
+  it("throws for a file that is in the prompt's diff but not in the whole one", () => {
+    const whole = new Map([['src/b.ts', []]]);
+
+    expect(() => checkClaimFiles([{ file: 'src/a.ts' }], diffText, whole)).toThrow(RetryableError);
+  });
+
+  it('throws for a file that is only in the whole diff', () => {
+    const whole = new Map([...wholeFiles, ['src/b.ts', []]]);
+
+    expect(() => checkClaimFiles([{ file: 'src/b.ts' }], diffText, whole)).toThrow(RetryableError);
   });
 });
 

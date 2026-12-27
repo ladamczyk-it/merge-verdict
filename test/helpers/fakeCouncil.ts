@@ -32,6 +32,18 @@ export const diffText = [
   '',
 ].join('\n');
 
+/** One hunk: lines 12 and 13 of `src/a.ts`, the newer part of `diffText`. */
+export const followUpDiffText = [
+  'diff --git a/src/a.ts b/src/a.ts',
+  '--- a/src/a.ts',
+  '+++ b/src/a.ts',
+  '@@ -12,2 +12,2 @@',
+  ` ${sourceLines[11]}`,
+  '-const line13 = 0;',
+  `+${sourceLines[12]}`,
+  '',
+].join('\n');
+
 export const facts = {
   files: [
     { path: 'src/a.ts', added: 1, deleted: 1, category: 'src' as const, inDiff: 'full' as const },
@@ -156,6 +168,7 @@ export interface FakeCouncil {
   git: {
     checkout: Mocked<GitService['checkout']>;
     diff: Mocked<GitService['diff']>;
+    diffFollowUp: Mocked<GitService['diffFollowUp']>;
     remove: Mocked<GitService['remove']>;
   };
   config: CouncilConfig;
@@ -234,6 +247,12 @@ export const fakeCouncil = async (): Promise<FakeCouncil> => {
     diff: jest
       .fn<GitService['diff']>()
       .mockResolvedValue({ text: diffText, facts, files: parseDiff(diffText) }),
+    diffFollowUp: jest.fn<GitService['diffFollowUp']>().mockResolvedValue({
+      text: followUpDiffText,
+      facts,
+      files: parseDiff(diffText),
+      isIncremental: true,
+    }),
     // The real one deletes folders under /tmp/pr-council.
     remove: jest.fn<GitService['remove']>().mockResolvedValue(),
   };

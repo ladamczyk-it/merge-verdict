@@ -5,6 +5,7 @@ import {
   askedClaims,
   decideVerdict,
   isDropped,
+  isReadingComplete,
   isStillOpen,
   nextRole,
 } from './transitions.js';
@@ -199,5 +200,73 @@ describe('decideVerdict with an undecided claim', () => {
     expect(() => decideVerdict(claims, scopeWith(), ['BLOCKER'])).toThrow(
       `a ${status} claim has no verdict yet`
     );
+  });
+});
+
+describe('isReadingComplete with a file not read in full', () => {
+  it.each([
+    ['partial', false],
+    ['partial', true],
+    ['too_large', false],
+    ['too_large', true],
+    ['binary', false],
+    ['binary', true],
+  ] as const)('is false for one %s file, incremental %s', (fit, isIncremental) => {
+    const scope = { ...scopeWith({ ...readInFull, [fit]: 1 }), isIncremental };
+
+    expect(isReadingComplete(scope, ['BLOCKER'])).toBe(false);
+  });
+});
+
+describe('isReadingComplete with a dropped claim', () => {
+  it.each([
+    ['BLOCKER', false],
+    ['WARNING', true],
+  ])('with a dropped %s is %s', (dropped, expected) => {
+    expect(isReadingComplete(scopeWith(readInFull, [dropped]), ['BLOCKER'])).toBe(expected);
+  });
+});
+
+const nothingToRead = { ...readInFull, full: 0 };
+
+describe('isReadingComplete with all counts 0', () => {
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('with isIncremental %s is %s', (isIncremental, expected) => {
+    const scope = { ...scopeWith(nothingToRead), isIncremental };
+
+    expect(isReadingComplete(scope, ['BLOCKER'])).toBe(expected);
+  });
+});
+
+describe('decideVerdict over an incremental diff without new code', () => {
+  it('approves when no claim is open', () => {
+    const scope = { ...scopeWith(nothingToRead), isIncremental: true };
+
+    expect(decideVerdict([], scope, ['BLOCKER'])).toBe('APPROVE');
+  });
+});
+
+describe('isReadingComplete with a blocking severity dropped', () => {
+  it('is false when only a later dropped severity is on the given blocking list', () => {
+    const scope = scopeWith(readInFull, ['NIT', 'WARNING']);
+
+    expect(isReadingComplete(scope, ['BLOCKER', 'WARNING'])).toBe(false);
+  });
+
+  it('is false on an incremental diff without new code', () => {
+    const scope = { ...scopeWith(nothingToRead, ['BLOCKER']), isIncremental: true };
+
+    expect(isReadingComplete(scope, ['BLOCKER'])).toBe(false);
+  });
+});
+
+describe('isReadingComplete with every file read', () => {
+  it.each([false, true])('is true with isIncremental %s', (isIncremental) => {
+    const scope = { ...scopeWith(readInFull), isIncremental };
+
+    expect(isReadingComplete(scope, ['BLOCKER'])).toBe(true);
   });
 });

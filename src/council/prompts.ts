@@ -1,4 +1,4 @@
-import { allowedDowngrades, askedClaims, claimLimit } from './transitions.js';
+import { allowedDowngrades, askedClaims, claimLimit, type ReviewScope } from './transitions.js';
 import { cleanText, createDelimiters } from './untrusted-text.js';
 
 import type { CarriedClaim } from './carried-claims.js';
@@ -24,6 +24,25 @@ type DebatedClaim = Pick<
   Partial<Pick<Claim, 'isFixOnly' | 'followUpStatus'>>;
 
 type Turn = Pick<CaseEvent, 'turn' | 'payload'>;
+
+type DiffScope = Pick<ReviewScope, 'isIncremental' | 'fullDiffReason'>;
+
+// Fixed text only: these are instructions, so nothing from the pull request may get in.
+const diffNotices = {
+  incremental:
+    'The diff holds only the changes since the last summary, without what was merged in from the base branch, so a file missing from it may still be part of the pull request.',
+  base_changed:
+    "The whole diff is shown again, because the pull request's base branch changed since the last summary.",
+  incomplete_prior: 'The whole diff is shown again, because the last reading was not complete.',
+  inseparable:
+    'The whole diff is shown again, because the new changes could not be separated from the earlier ones.',
+};
+
+function diffNotice({ isIncremental, fullDiffReason }: DiffScope): string[] {
+  const shown = isIncremental ? 'incremental' : fullDiffReason;
+
+  return shown ? [diffNotices[shown]] : [];
+}
 
 interface Reasons {
   evaluations?: { code: string; reason: string }[];
@@ -112,10 +131,12 @@ export function claimsPrompt(
   pullRequest: PullRequestText,
   facts: PreflightFacts,
   diff: string,
-  oldClaims: CarriedClaim[] = []
+  oldClaims: CarriedClaim[] = [],
+  scope: DiffScope = {}
 ): string {
   const instructions = [
     `Raise your claims against this pull request: at most ${claimLimit} claims, the most severe ones.`,
+    ...diffNotice(scope),
   ];
   const blocks: Record<string, string> = { facts: JSON.stringify(facts), diff };
 
@@ -133,7 +154,8 @@ export function claimsPrompt(
 export function evaluationPrompt(
   pullRequest: PullRequestText,
   claims: DebatedClaim[],
-  diff: string
+  diff: string,
+  scope: DiffScope = {}
 ): string {
   const asked = askedClaims(claims, 'PROSECUTOR');
 
@@ -141,6 +163,7 @@ export function evaluationPrompt(
     [
       `Evaluate the Attorney's answers. Answer these claims: ${listCodes(asked)}`,
       ...fixOnlyNotice(asked),
+      ...diffNotice(scope),
     ],
     pullRequest,
     { claims: claimsJson(asked), diff }
@@ -177,7 +200,8 @@ export function verdictPrompt(
   claims: DebatedClaim[],
   events: Turn[],
   coverage: PreflightFacts['coverage'],
-  diff: string
+  diff: string,
+  scope: DiffScope = {}
 ): string {
   const deadlocked = askedClaims(claims, 'JUDGE');
   // A dropped claim is left out: the judge never sees it.
@@ -192,6 +216,7 @@ export function verdictPrompt(
       `Do not rule on these agreed claims: ${listCodes(agreed)}`,
       ...(fixed.length > 0 ? [`Do not rule on these fixed claims: ${listCodes(fixed)}`] : []),
       `Changed files by how much of them is in the diff: full ${full}, partial ${partial}, too large ${tooLarge}, binary ${binary}, ignored ${ignored}`,
+      ...diffNotice(scope),
     ],
     pullRequest,
     {
