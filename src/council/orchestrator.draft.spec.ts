@@ -44,7 +44,7 @@ const moveOn = (fields: { isDraft?: boolean; headRefOid?: string; updatedAt?: st
 const queueReview = () => council.answers.push(claimsAnswer(), verdict('Done.'));
 
 /** A case whose one claim the judge sustains, so a reply comes before the review. */
-const createDisputedCase = async () => {
+const createDisputedCase = async (create = () => council.createCase()) => {
   council.config.max_turns = 3;
   council.answers.push(
     claimsAnswer(claim('Only')),
@@ -53,7 +53,7 @@ const createDisputedCase = async () => {
     verdict('It stands.', ['C1', 'SUSTAINED'])
   );
 
-  return council.createCase();
+  return create();
 };
 
 const repliesHolding = (text: string) =>
@@ -81,17 +81,22 @@ const openCase = async (time: string) => {
 
 const later = '2026-12-24T10:05:00Z';
 
-/** A `ready_for_review` event of the same commit arrives just before the case would be ended. */
-const readyDuringTheStop = () => {
+const beforeTheCaseEnds = (action: () => Promise<unknown>) => {
   const supersede = council.docket.supersedeCase.bind(council.docket);
 
   return jest.spyOn(council.docket, 'supersedeCase').mockImplementationOnce(async (...args) => {
-    await council.docket.openCase(event(later));
-    moveOn({ updatedAt: later });
+    await action();
 
     return supersede(...args);
   });
 };
+
+/** A `ready_for_review` event of the same commit arrives just before the case would be ended. */
+const readyDuringTheStop = () =>
+  beforeTheCaseEnds(async () => {
+    await council.docket.openCase(event(later));
+    moveOn({ updatedAt: later });
+  });
 
 const statusOf = async (id: number) => (await council.docket.load(id))?.status;
 
@@ -224,14 +229,7 @@ describe('a ready_for_review event of the same commit during a stop', () => {
   });
 
   it('before the final review lets the case post one review and one reply', async () => {
-    council.config.max_turns = 3;
-    const id = await openCase(updatedAt);
-    council.answers.push(
-      claimsAnswer(claim('Only')),
-      defense(['C1', 'DEFENDED']),
-      evaluation(['C1', 'UPHELD']),
-      verdict('It stands.', ['C1', 'SUSTAINED'])
-    );
+    const id = await createDisputedCase(() => openCase(updatedAt));
     whenPosting('C1: SUSTAINED', () => moveOn({ isDraft: true }));
     const supersede = readyDuringTheStop();
 
@@ -249,12 +247,9 @@ describe('a case ended by someone else during a stop', () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     moveOn({ isDraft: true });
     const id = await council.createCase();
-    const supersede = council.docket.supersedeCase.bind(council.docket);
-    jest.spyOn(council.docket, 'supersedeCase').mockImplementationOnce(async (...args) => {
-      await council.prisma.case.update({ where: { id }, data: { status: 'SUPERSEDED' } });
-
-      return supersede(...args);
-    });
+    beforeTheCaseEnds(() =>
+      council.prisma.case.update({ where: { id }, data: { status: 'SUPERSEDED' } })
+    );
     queueReview();
 
     await council.orchestrator.run(id);
