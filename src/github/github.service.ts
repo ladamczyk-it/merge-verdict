@@ -99,6 +99,12 @@ const dismissableReviewsQuery = `query ($owner: String!, $name: String!, $number
   }
 }`;
 
+const pullRequestStateQuery = `query ($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isDraft headRefOid updatedAt }
+  }
+}`;
+
 const dismissMutation = `mutation ($reviewId: ID!, $message: String!) {
   dismissPullRequestReview(input: { pullRequestReviewId: $reviewId, message: $message }) {
     pullRequestReview { id }
@@ -340,6 +346,27 @@ export class GitHubService {
     );
 
     return { threads, mainThread, reviews };
+  }
+
+  async readPullRequestState(
+    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber'>
+  ): Promise<{ isDraft: boolean; headSha: string; updatedAt: Date }> {
+    const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const data = await this.query<{
+      repository?: {
+        pullRequest?: { isDraft: boolean; headRefOid: string; updatedAt: string } | null;
+      } | null;
+    }>('read pull request state', pullRequestStateQuery, { owner, name, number });
+    // An empty body with status 200 leaves no `data` at all.
+    const state = data?.repository?.pullRequest;
+
+    if (!state) {
+      throw new RetryableError('read pull request state returned no pull request');
+    }
+
+    const { isDraft, headRefOid, updatedAt } = state;
+
+    return { isDraft, headSha: headRefOid, updatedAt: new Date(updatedAt) };
   }
 
   async getToken(): Promise<string> {

@@ -23,6 +23,20 @@ describe('the fake GraphQL API', () => {
     expect(() => graphql('query { viewer { login } }')).toThrow('fakeGitHub has no answer for');
   });
 
+  it('answers the state query with its pull request', async () => {
+    github.pullRequest = {
+      isDraft: true,
+      headRefOid: 'c'.repeat(40),
+      updatedAt: '2026-12-24T10:05:00Z',
+    };
+
+    const response = await graphql('query { repository { pullRequest { isDraft } } }');
+
+    await expect(response.json()).resolves.toStrictEqual({
+      data: { repository: { pullRequest: github.pullRequest } },
+    });
+  });
+
   it('answers the main-thread query with the main-thread comments', async () => {
     const comment = { fullDatabaseId: '1', body: 'Hello', viewerDidAuthor: false };
     github.mainThread.push(comment);

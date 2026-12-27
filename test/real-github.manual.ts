@@ -157,6 +157,19 @@ describe('real GitHub', () => {
     expect(hasWriteAccess).toStrictEqual(expect.any(Boolean));
   });
 
+  it('reads the same pull request state as REST does', async () => {
+    const { data } = await octokit.rest.pulls.get(pull);
+
+    const state = await service.readPullRequestState(councilCase);
+    print('pull request state', state);
+
+    expect(state).toStrictEqual({
+      isDraft: data.draft,
+      headSha: data.head.sha,
+      updatedAt: new Date(data.updated_at),
+    });
+  });
+
   it('opens a thread on a line once', async () => {
     first = await open('C1', 'A line comment.');
 
