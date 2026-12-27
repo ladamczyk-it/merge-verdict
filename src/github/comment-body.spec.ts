@@ -46,6 +46,7 @@ describe('buildBody leaving text alone', () => {
     'a suggestion for later',
     '```ts\nconst a = 1;\n```',
     '[text](https://a.b/c#d)',
+    '`a` ``b`` ~~struck~~',
   ])('keeps %j', (text) => {
     expect(sanitized(text)).toBe(text);
   });
@@ -102,16 +103,12 @@ describe('buildBody code fences', () => {
     ['`````\ncode', '`````'],
     ['```ts\ncode', '```'],
     ['```\na\n```\n~~~~~\nb', '~~~~~'],
-  ])('closes the open fence of %j', (text, fence) => {
-    expect(buildBody(text, marker)).toBe(`${text}\n${fence}${tail}`);
-  });
-
-  it.each([
+    // Lines ended by CR or CRLF.
     ['```\rcode', '```'],
     ['```\r\ncode', '```'],
     ['```\ra\r```\r~~~\rb', '~~~'],
     ['```\r\na\r\n```\r\n~~~\r\nb', '~~~'],
-  ])('closes the open fence of %j, whatever ends its lines', (text, fence) => {
+  ])('closes the open fence of %j', (text, fence) => {
     expect(buildBody(text, marker)).toBe(`${text}\n${fence}${tail}`);
   });
 
@@ -157,12 +154,6 @@ describe('buildBody code fences', () => {
     ['short runs beside a long one', '`a` ``b`` ~~struck~~ ```', '`a` ``b`` ~~struck~~ ``\u200B`'],
   ])('breaks the runs of text with %s', (_name, text, expected) => {
     expect(buildBody(text, marker)).toBe(`${expected}${tail}`);
-  });
-
-  it('leaves short runs unchanged', () => {
-    const text = '`a` ``b`` ~~struck~~';
-
-    expect(buildBody(text, marker)).toBe(`${text}${tail}`);
   });
 
   it('shows no marker after a closed list fence', () => {

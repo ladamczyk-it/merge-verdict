@@ -3,7 +3,8 @@
 //   REAL_GITHUB_REPO=owner/pr-council-test REAL_GITHUB_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-github.manual.ts$'
 // The login comes from .env: GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY and GITHUB_APP_INSTALLATION_ID.
 // Give the App Pull requests and Contents read and write: with a personal token, GitHub refused to
-// resolve a thread without Contents write. Run with an App on 2026-12-26: all checks passed.
+// resolve a thread without Contents write. Run with an App on 2026-12-26: all checks passed. The
+// three fence checks added on 2026-12-27 have not run yet.
 import { jest } from '@jest/globals';
 
 import { buildBody } from '#src/github/comment-body.js';
@@ -231,7 +232,7 @@ describe('real GitHub', () => {
 
   it('keeps the marker out of an open fence of 35,000 lines and shows the note outside code', async () => {
     const html = await render('unclosed', `\`\`\`\n${'a\n'.repeat(35_000)}`);
-    print('open fence of 35,000 lines', html);
+    print('open fence of 35,000 lines', html.slice(-500));
 
     expect(html).not.toContain('pr-council:manual=');
     expect(html).toContain('[shortened]');

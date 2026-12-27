@@ -240,18 +240,7 @@ describe('DocketService.closeCase', () => {
   });
 
   it.each(['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const)(
-    'clears lastError when closed on %s',
-    async (event) => {
-      const id = await createCase({ status: 'AWAITING_JUDGE', lastError });
-
-      await expect(docket.closeCase(id, event, 9n)).resolves.toBe(true);
-
-      expect(await docket.load(id)).toMatchObject({ lastError: null });
-    }
-  );
-
-  it.each(['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const)(
-    'keeps retryCount when closed on %s',
+    'clears lastError and keeps retryCount when closed on %s',
     async (event) => {
       const id = await createCase({
         status: 'AWAITING_JUDGE',
@@ -261,7 +250,7 @@ describe('DocketService.closeCase', () => {
 
       await expect(docket.closeCase(id, event, 9n)).resolves.toBe(true);
 
-      expect(await docket.load(id)).toMatchObject({ retryCount: 1 });
+      expect(await docket.load(id)).toMatchObject({ lastError: null, retryCount: 1 });
     }
   );
 });

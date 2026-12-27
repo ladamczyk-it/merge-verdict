@@ -1,3 +1,5 @@
+import { cutText } from '#src/common/cut-text.js';
+
 import type { RoleType } from '#generated/prisma/enums.js';
 
 export const roleLabels: Record<RoleType, string> = {
@@ -34,7 +36,7 @@ const breakRuns = (text: string): string => text.replace(/`{2}(?=`)|~{2}(?=~)/g,
 
 // Closes a fence left open, so that what follows the text is not rendered as code. Where a run of
 // 3+ is anything but a plain fence, Markdown's rules are not guessed: the runs are broken.
-const closeFence = (text: string): string => {
+const closeOrBreakFences = (text: string): string => {
   let fence = '';
   for (const line of text.split(/\r\n|\r|\n/)) {
     if (fence) {
@@ -53,21 +55,17 @@ const closeFence = (text: string): string => {
   return fence ? `${text}\n${fence}` : text;
 };
 
-// A cut drops a trailing half of a surrogate pair.
-const cut = (text: string, length: number): string =>
-  text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
-
 export const buildBody = (text: string, marker: string): string => {
   const sanitized = sanitize(text.slice(0, bodyLengthLimit));
   const tail = `\n\n${marker}`;
-  const whole = closeFence(sanitized) + tail;
+  const whole = closeOrBreakFences(sanitized) + tail;
   if (text.length <= bodyLengthLimit && whole.length <= bodyLengthLimit) {
     return whole;
   }
   const ending = `\n\n[shortened]${tail}`;
   const room = bodyLengthLimit - ending.length;
   // The fence rule runs on the cut text; the spare characters are for the closing fence.
-  const head = cut(sanitized, room - 100);
-  const closed = closeFence(head);
-  return (closed.length <= room ? closed : cut(breakRuns(head), room)) + ending;
+  const head = cutText(sanitized, room - 100);
+  const closed = closeOrBreakFences(head);
+  return (closed.length <= room ? closed : cutText(breakRuns(head), room)) + ending;
 };

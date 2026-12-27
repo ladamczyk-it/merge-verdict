@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
+import { cutText } from '#src/common/cut-text.js';
+
 const htmlComments = /<!--(?:[\s\S]*?(-->)|[\s\S]*$)/g;
 const invisibleRuns = /(?:(?![\t\n\r])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}])+/gu;
 
@@ -18,8 +20,7 @@ export function cleanText(text: string, maximumLength: number): string {
     return cleaned;
   }
 
-  // A high surrogate at the end has lost its other half.
-  const kept = cleaned.slice(0, maximumLength).replace(/[\uD800-\uDBFF]$/, '');
+  const kept = cutText(cleaned, maximumLength);
 
   return `${kept}[cut after ${kept.length} characters]`;
 }
