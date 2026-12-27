@@ -79,7 +79,7 @@ When a case fails for good, find it with `GET /cases?status=FAILED_PERMANENT`, r
 
 ## Docker
 
-You need a Linux host with Docker Compose, Claude Code logged in, and agy at `~/.local/bin/agy`.
+You need a Linux host with Docker Compose, a Claude subscription, and agy at `~/.local/bin/agy`.
 
 1. Create `.env`, fill in the [GitHub App](#github-app) values and keep the container values:
 
@@ -92,16 +92,30 @@ You need a Linux host with Docker Compose, Claude Code logged in, and agy at `~/
    ```bash
    (
      umask 077
-     mkdir -p ~/.claude/{plugins,skills,agents,commands,rules,backups,projects,sessions,daemon,shell-snapshots,file-history,paste-cache,plans,jobs}
+     mkdir -p data/claude/{plugins,backups,projects,sessions,session-env,file-history}
      mkdir -p data/agy/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}
-     touch -a ~/.claude/CLAUDE.md
-     for f in ~/.claude/settings.json data/agy/settings.json; do
+     touch -a data/claude/CLAUDE.md
+     for f in data/claude/settings.json data/agy/settings.json; do
        [ -e "$f" ] || echo '{}' > "$f"
      done
    )
    ```
 
-3. Log agy in from the container. The container keeps its own agy login in `data/agy`, apart from the host's: on a desktop the host's agy keeps its login in the system keyring, which the container cannot reach. Open the printed URL, sign in and paste the code back:
+3. Log Claude Code in from the container. The container keeps its own login in `data/claude`, apart from the host's. Open the printed URL, sign in and paste the code back:
+
+   ```bash
+   docker compose run --rm pr-council claude auth login
+   ```
+
+   To check it, run this. It answers `"loggedIn": true`:
+
+   ```bash
+   docker compose run --rm pr-council claude auth status
+   ```
+
+   `loginExpiresAt` in that answer is about four weeks ahead. Log in again before then, or the reviews fail.
+
+4. Log agy in the same way. The container keeps its own agy login in `data/agy`, apart from the host's: on a desktop the host's agy keeps its login in the system keyring, which the container cannot reach. Open the printed URL, sign in and paste the code back:
 
    ```bash
    docker compose run --rm pr-council agy login --no-browser
@@ -113,13 +127,15 @@ You need a Linux host with Docker Compose, Claude Code logged in, and agy at `~/
    docker compose run --rm pr-council agy login --status
    ```
 
-4. Start the service:
+5. Start the service:
 
    ```bash
    docker compose up -d
    ```
 
-After changing the host's CLI settings or updating agy, recreate the container:
+If you used a version that mounted the host's `~/.claude`, do steps 2 and 3 before you start the new one.
+
+After updating agy, recreate the container:
 
 ```bash
 docker compose up -d --force-recreate
@@ -131,13 +147,11 @@ After updating the code of this repository, build the image again. Without `--bu
 docker compose up -d --build
 ```
 
-Recreate the container also when a program on the host replaces a settings file by renaming a new one over it: the running container then sees the host's version instead of the repository's.
-
 ### What the container sees
 
-The host's `~/.claude` is mounted writable, because Claude Code refreshes its token. Nothing of the host's `~/.gemini` is mounted. agy gets `data/agy` in the project folder instead, writable, with a login and state of its own. The files in `docker/` replace both `settings.json` files (the host's for Claude Code, and the one in `data/agy`) and the host's `CLAUDE.md` (read-only). The plugins, skills, agents, commands, rules and most session history folders of `~/.claude` are empty inside, and so are agy's skills, MCP, knowledge and most session history folders.
+Nothing of the host's `~/.claude` or `~/.gemini` is mounted. Claude Code gets `data/claude` in the project folder and agy gets `data/agy`, both writable, each with a login and state of its own. The files in `docker/` lie read-only over both `settings.json` files and over Claude Code's `CLAUDE.md`. Claude Code's plugins, backups and session history folders start empty in every new container, and so do agy's skills, MCP, knowledge and most session history folders.
 
-Not everything is hidden: single files such as `~/.claude/history.jsonl` stay readable, and so do some folders, such as `~/.claude/tasks`, `uploads` and `debug`. The same goes for what agy in the container writes to `data/agy` (such as `cache/`, `log/`, `presence/` and `conversation_summaries.db`), which stays for later runs. All of `data` is also mounted at `/data`, so the agy login can be reached there too.
+What the CLIs write elsewhere in `data/claude` and `data/agy` (for agy `cache/`, `log/`, `presence/` and `conversation_summaries.db`, for example) stays for later runs. All of `data` is also mounted at `/data`, so both logins can be reached there too.
 
 agy can search the web during a review, and no deny rule stops it.
 
