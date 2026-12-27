@@ -8,7 +8,7 @@ import {
   isStillOpen,
   type ReviewScope,
 } from './transitions.js';
-import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
+import type { ClaimStatus, FollowUpStatus, RoleType } from '#generated/prisma/enums.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 import type { ReviewEvent } from '#src/github/github.service.js';
 
@@ -61,10 +61,12 @@ type ReviewedCase = Pick<Case, 'id' | 'repo' | 'prNumber'>;
 interface FinalReview {
   event: ReviewEvent;
   verdictSource: 'CONSENSUS' | 'JUDGE_RULING';
-  claims: Pick<
+  // The two follow-up columns are optional: only an old claim sets them.
+  claims: (Pick<
     Claim,
     'code' | 'status' | 'severity' | 'proposedSeverity' | 'githubRootCommentId'
-  >[];
+  > &
+    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly'>>)[];
   scope: ReviewScope;
   summary: string;
 }
@@ -75,21 +77,65 @@ const headlines: Record<ReviewEvent, string> = {
   COMMENT: 'Reviewed by the Council without approval',
 };
 
-const openClaimsLine = ({ repo, prNumber }: ReviewedCase, claims: FinalReview['claims']) => {
-  const open = claims.filter(({ status }) => isStillOpen(status));
-  const names = open.map(({ code, severity, githubRootCommentId: commentId }) => {
+const commentUrl = ({ repo, prNumber }: ReviewedCase, commentId: bigint) =>
+  `https://github.com/${repo}/pull/${prNumber}#discussion_r${commentId}`;
+
+const followUpWords: Record<FollowUpStatus, string> = {
+  FIXED: 'FIXED',
+  NOT_FIXED: 'NOT FIXED',
+  CANT_TELL: "CAN'T TELL",
+  DUPLICATE: 'DUPLICATE',
+};
+
+/** The prosecutor's reply in the thread of an old claim; `original` is what it duplicates. */
+export function followUpText(
+  councilCase: ReviewedCase,
+  { code, status, reason }: { code: string; status: FollowUpStatus; reason: string },
+  original?: Pick<Claim, 'code' | 'githubRootCommentId'>
+): string {
+  const commentId = original?.githubRootCommentId;
+
+  return [
+    roleLabels.PROSECUTOR,
+    `**${code}: ${followUpWords[status]}** (Case ${councilCase.id})`,
+    reason,
+    ...(commentId
+      ? [`Duplicate of [${original.code}](${commentUrl(councilCase, commentId)})`]
+      : []),
+  ].join('\n\n');
+}
+
+const linkedClaimsLine = (
+  label: string,
+  councilCase: ReviewedCase,
+  claims: FinalReview['claims']
+) => {
+  const names = claims.map(({ code, severity, githubRootCommentId: commentId }) => {
     const name = `${code} ${severity}`;
 
-    return commentId === null
-      ? name
-      : `[${name}](https://github.com/${repo}/pull/${prNumber}#discussion_r${commentId})`;
+    return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
   });
 
-  return open.length > 0 && `Still open: ${open.length} (${names.join(', ')})`;
+  return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
+};
+
+const isDuplicate = ({ followUpStatus }: FinalReview['claims'][number]) =>
+  followUpStatus === 'DUPLICATE';
+
+const isFixed = (claim: FinalReview['claims'][number]) =>
+  claim.followUpStatus === 'FIXED' ||
+  (claim.isFixOnly === true && isDropped(claim.status) && !isDuplicate(claim));
+
+const duplicatesLine = (claims: FinalReview['claims']) => {
+  const count = claims.filter(isDuplicate).length;
+
+  return count > 0 && `Duplicate threads resolved: ${count}`;
 };
 
 const droppedClaimsLine = (claims: FinalReview['claims']) => {
-  const dropped = claims.filter(({ status }) => isDropped(status));
+  const dropped = claims.filter(
+    (claim) => isDropped(claim.status) && !isFixed(claim) && !isDuplicate(claim)
+  );
   const downgraded = dropped.filter(({ proposedSeverity }) => proposedSeverity !== null).length;
   const note = downgraded > 0 ? `, of which downgraded: ${downgraded}` : '';
 
@@ -134,7 +180,13 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
   const { event, verdictSource, claims, scope, summary } = review;
   const lines = [
     verdictSource === 'JUDGE_RULING' ? "Decided by the judge's ruling" : 'Decided by consensus',
-    openClaimsLine(councilCase, claims),
+    linkedClaimsLine(
+      'Still open',
+      councilCase,
+      claims.filter(({ status }) => isStillOpen(status))
+    ),
+    linkedClaimsLine('Fixed', councilCase, claims.filter(isFixed)),
+    duplicatesLine(claims),
     droppedClaimsLine(claims),
     scope.coverage.full + scope.coverage.partial === 0 && 'No file could be reviewed',
     unreviewedFilesLine(scope.coverage),

@@ -32,6 +32,8 @@ export interface FakeComment extends Partial<ThreadComment>, Partial<SubmittedRe
   fullDatabaseId: string;
   body: string;
   viewerDidAuthor: boolean;
+  /** The GraphQL node id of a review. */
+  id?: string;
 }
 
 export interface FakeThread extends Partial<Omit<CommentThread, 'id' | 'comments'>> {
@@ -56,10 +58,24 @@ interface RecordedRequest {
 /** `unanswered` is a request that never ends. */
 type FakeAnswer = Response | 'unanswered';
 
+interface MutationVariables {
+  threadId?: string;
+  reviewId?: string;
+}
+
 const json = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { 'content-type': 'application/json' } });
 
 export const refusal = (status: number): Response => json('{"message":"Refused"}', status);
+
+const reviewStates = {
+  APPROVE: 'APPROVED',
+  REQUEST_CHANGES: 'CHANGES_REQUESTED',
+  COMMENT: 'COMMENTED',
+} as const;
+
+const graphqlError = (type?: string): Response =>
+  json(JSON.stringify({ errors: [{ type, message: 'Refused' }] }));
 
 // The cursor is the index of the next node.
 const page = <Node>(nodes: Node[], cursor?: string) => {
@@ -83,6 +99,8 @@ export const fakeGitHub = () => {
   const postAnswers: { response: Response; isStored: boolean; meanwhile?: () => void }[] = [];
   /** Given to the next GraphQL requests, in order, in place of the usual answer. */
   const graphqlAnswers: Response[] = [];
+  /** As `graphqlAnswers`, but the next mutations only; such a mutation changes nothing. */
+  const mutationAnswers: Response[] = [];
   /** Given to the next token requests, in order, in place of a new token. */
   const tokenAnswers: FakeAnswer[] = [];
   /** Given to the next permission requests, in order, in place of `permission`. */
@@ -90,6 +108,7 @@ export const fakeGitHub = () => {
   let tokenCount = 0;
   const github = {
     graphqlAnswers,
+    mutationAnswers,
     tokenAnswers,
     permissionAnswers,
     /** What every user may do in the repository. */
@@ -118,8 +137,8 @@ export const fakeGitHub = () => {
     answerPost: (text: string, isStored: boolean) =>
       postAnswers.push({ response: json(text, 201), isStored }),
     /** A GraphQL error of this type, as GitHub sends it: status 200. */
-    failGraphql: (type?: string) =>
-      graphqlAnswers.push(json(JSON.stringify({ errors: [{ type, message: 'Refused' }] }))),
+    failGraphql: (type?: string) => graphqlAnswers.push(graphqlError(type)),
+    failMutation: (type?: string) => mutationAnswers.push(graphqlError(type)),
     restore: () => {
       globalThis.fetch = realFetch;
     },
@@ -195,13 +214,34 @@ export const fakeGitHub = () => {
       : json('{"message":"Not Found"}', 404);
   };
 
+  const dismissReview = (reviewId: string) => {
+    const review = reviews.find(({ id }) => id === reviewId);
+
+    if (review) {
+      review.state = 'DISMISSED';
+    }
+
+    return { pullRequestReview: { id: reviewId } };
+  };
+
+  const mutate = (name: string, { threadId, reviewId }: MutationVariables): Response => {
+    const override = mutationAnswers.shift() ?? graphqlAnswers.shift();
+
+    if (override) {
+      return override;
+    }
+
+    const result = reviewId ? dismissReview(reviewId) : { thread: { id: threadId } };
+
+    return json(JSON.stringify({ data: { [name]: result } }));
+  };
+
   const answerGraphql = ({ query, variables }: { query: string; variables: object }) => {
     const mutation = /^mutation\b[^{]*\{\s*(\w+)/.exec(query)?.[1];
-    const data = mutation
-      ? { [mutation]: { thread: { id: (variables as { threadId: string }).threadId } } }
-      : graphql(query, variables);
 
-    return graphqlAnswers.shift() ?? json(JSON.stringify({ data }));
+    return mutation
+      ? mutate(mutation, variables)
+      : (graphqlAnswers.shift() ?? json(JSON.stringify({ data: graphql(query, variables) })));
   };
 
   // Each request gets a new token: `ghs_1`, `ghs_2` and so on.
@@ -243,7 +283,15 @@ export const fakeGitHub = () => {
     }
 
     if (method === 'POST' && /\/pulls\/\d+\/reviews$/.test(path)) {
-      return post((id) => reviews.push(ownComment(id, body?.body as string)));
+      const event = body?.event as keyof typeof reviewStates;
+
+      return post((id) =>
+        reviews.push({
+          ...ownComment(id, body?.body as string),
+          id: `review-${id}`,
+          state: reviewStates[event],
+        })
+      );
     }
 
     throw new Error(`fakeGitHub has no answer for ${method} ${path}`);

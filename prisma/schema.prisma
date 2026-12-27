@@ -39,6 +39,13 @@ enum ClaimStatus {
   OVERRULED
 }
 
+enum FollowUpStatus {
+  FIXED
+  NOT_FIXED
+  CANT_TELL
+  DUPLICATE
+}
+
 model Case {
   id             Int         @id @default(autoincrement())
   repo           String // "owner/name"
@@ -70,27 +77,32 @@ model Case {
 }
 
 model Claim {
-  id                  Int         @id @default(autoincrement())
+  id                  Int             @id @default(autoincrement())
   caseId              Int
-  case                Case        @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  case                Case            @relation(fields: [caseId], references: [id], onDelete: Cascade)
   code                String // "C1", "C2", ...
   filePath            String
   startLine           Int?
   endLine             Int?
-  subjectType         String      @default("line") // "line" | "file"
+  subjectType         String          @default("line") // "line" | "file"
   severity            String // "BLOCKER" | "WARNING" | "NIT"
   title               String
   objection           String
-  status              ClaimStatus @default(OPEN)
+  status              ClaimStatus     @default(OPEN)
   defenseText         String?
   defenseCitation     String?
   proposedSeverity    String?
   judgeRationale      String?
   githubRootCommentId BigInt?
   githubThreadId      String? // GraphQL node id
-  isThreadResolved    Boolean     @default(false)
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  isThreadResolved    Boolean         @default(false)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  followUpStatus      FollowUpStatus? // the prosecutor's answer in turn 1; null for a new claim
+  isFixOnly           Boolean         @default(false) // disputed only on whether it is fixed
+  isExistingThread    Boolean         @default(false) // turn 1 replies in a thread instead of opening one
+  isCouncilThread     Boolean         @default(true) // false: somebody else started the thread
+  sourceCommentUrl    String? // the main-thread comment or review the claim came from
 
   @@unique([caseId, code])
 }

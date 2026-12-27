@@ -1,25 +1,32 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { RunnerService } from '#src/adapters/runner.service.js';
+import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import { CouncilConfig, SEVERITIES } from '#src/config/council-config.dto.js';
-import { canAnchor } from '#src/git/diff-lines.js';
+import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { GitService } from '#src/git/git.service.js';
 import { GitHubService, type ReviewEvent } from '#src/github/github.service.js';
 
-import { DocketService, type CompletedTurn, type LoadedCase } from './docket.service.js';
+import { carryClaims, unresolvedDrops, type CarriedClaim } from './carried-claims.js';
+import {
+  DocketService,
+  type CaseHistory,
+  type CompletedTurn,
+  type LoadedCase,
+} from './docket.service.js';
 import {
   checkAnsweredCodes,
   checkClaimFiles,
   checkClaimLines,
+  checkFollowUps,
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
-import { finalReviewText, noticeText, replyText } from './comments.js';
+import { finalReviewText, followUpText, noticeText, replyText } from './comments.js';
+import { firstTurnRows } from './first-turn.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
 import {
   askedClaims,
-  claimLimit,
   decideVerdict,
   ignoredFileLimit,
   isDropped,
@@ -31,6 +38,7 @@ import type { CaseEvent, Claim } from '#generated/prisma/client.js';
 import type { ClaimStatus, RoleType } from '#generated/prisma/enums.js';
 import type { AttorneyResponseDto } from '#src/adapters/dto/attorney-response.dto.js';
 import type { JudgeVerdictDto } from '#src/adapters/dto/judge-verdict.dto.js';
+import type { ProsecutorClaimsDto } from '#src/adapters/dto/prosecutor-claims.dto.js';
 import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
 
 type Diff = Awaited<ReturnType<GitService['diff']>>;
@@ -38,9 +46,6 @@ type Diff = Awaited<ReturnType<GitService['diff']>>;
 interface Clone extends Diff {
   path: string;
 }
-
-const severityRank = (severity: string): number =>
-  (SEVERITIES as readonly string[]).indexOf(severity);
 
 // What the checked answer of a later turn holds, whichever role wrote it.
 interface Answer {
@@ -212,12 +217,18 @@ export class OrchestratorService {
 
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
-    // Before turn 1 the saved `nextRole` may come from a failed run that saw another diff.
-    const opener = clone.text === '' ? 'JUDGE' : 'PROSECUTOR';
+    // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
+    const history = loaded.currentTurn === 0 ? await this.docket.loadHistory(loaded) : undefined;
+    const oldClaims = history ? carryClaims(history) : [];
+    const opener = clone.text === '' && oldClaims.length === 0 ? 'JUDGE' : 'PROSECUTOR';
     const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
     if (!(await this.renew(loaded, role))) {
+      return false;
+    }
+
+    if (history && !(await this.resolveDrops(loaded, history, role))) {
       return false;
     }
 
@@ -230,7 +241,7 @@ export class OrchestratorService {
     }
 
     if (turn === 1) {
-      return this.claimsTurn(loaded, clone, next);
+      return this.claimsTurn(loaded, clone, oldClaims, next);
     }
 
     if (role === 'ATTORNEY') {
@@ -289,6 +300,15 @@ export class OrchestratorService {
     });
     const reviewId = await this.github.submitReview(loaded, event, body);
 
+    // Before the case closes, so a failed dismissal is tried again by the next run.
+    if (event === 'COMMENT') {
+      if (!(await this.renew(loaded, 'JUDGE'))) {
+        return;
+      }
+
+      await this.github.dismissBlockingReviews(loaded, `Superseded by Case ${loaded.id}`);
+    }
+
     if (!(await this.docket.closeCase(loaded.id, event, reviewId))) {
       this.logger.log(`case ${loaded.id} was over before its review was saved`);
     }
@@ -301,8 +321,13 @@ export class OrchestratorService {
   ): Promise<void> {
     checkAsked(claims, 'ATTORNEY', responses);
 
-    for (const { code, citation, proposedSeverity } of responses) {
-      const severity = claims.find((claim) => claim.code === code)?.severity ?? '';
+    for (const { code, status, citation, proposedSeverity } of responses) {
+      // `checkAsked` passed, so the claim exists.
+      const { severity, isFixOnly } = claims.find((claim) => claim.code === code)!;
+
+      if (isFixOnly && status === 'MITIGATED') {
+        throw new RetryableError(`${code} is disputed only on whether it is fixed`);
+      }
 
       if (proposedSeverity) {
         checkProposedSeverity(severity, proposedSeverity, this.config.block_on_severities);
@@ -343,17 +368,41 @@ export class OrchestratorService {
     return true;
   }
 
+  /** Turn 1: a new claim gets a thread, an old one a reply in the thread it has. */
   private async openThreads(loaded: LoadedCase): Promise<boolean> {
-    for (const claim of loaded.claims.filter(({ githubThreadId }) => githubThreadId === null)) {
+    const unposted = loaded.claims.filter(
+      ({ githubThreadId, isExistingThread }) => githubThreadId === null || isExistingThread
+    );
+
+    for (const claim of unposted) {
       if (!(await this.renew(loaded, loaded.nextRole))) {
         return false;
       }
 
-      const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
-      await this.docket.saveThread(claim.id, thread);
+      if (claim.isExistingThread) {
+        await this.publishFollowUp(loaded, claim);
+      } else {
+        const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
+        await this.docket.saveThread(claim.id, thread);
+      }
     }
 
     return true;
+  }
+
+  private async publishFollowUp(loaded: LoadedCase, claim: Claim): Promise<void> {
+    // The answer was checked before it was saved, and every old claim has one.
+    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
+    const followUp = followUps!.find(({ code }) => code === claim.code)!;
+    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+
+    await this.github.reply(loaded, claim, 1, followUpText(loaded, followUp, original));
+
+    if (isDropped(claim.status)) {
+      await this.resolveThreadOf(claim);
+    } else if (claim.isCouncilThread) {
+      await this.github.reopenThread(claim.githubThreadId!);
+    }
   }
 
   private async publishAnswer(
@@ -364,12 +413,43 @@ export class OrchestratorService {
   ): Promise<void> {
     await this.github.reply(loaded, claim, turn, replyText(role, answer));
 
-    if (!isDropped(claim.status) || claim.isThreadResolved || !claim.githubThreadId) {
-      return;
+    if (isDropped(claim.status)) {
+      await this.resolveThreadOf(claim);
+    }
+  }
+
+  /** Leaves a thread that somebody else started. */
+  private async resolveThreadOf({
+    id,
+    githubThreadId,
+    isCouncilThread,
+    isThreadResolved,
+  }: Claim): Promise<void> {
+    if (isCouncilThread && !isThreadResolved && githubThreadId) {
+      await this.resolveAndMark(id, githubThreadId);
+    }
+  }
+
+  /** The claims an earlier case dropped but was cut off before resolving. */
+  private async resolveDrops(
+    loaded: LoadedCase,
+    history: CaseHistory,
+    role: RoleType
+  ): Promise<boolean> {
+    for (const { claimId, threadId } of unresolvedDrops(history)) {
+      if (!(await this.renew(loaded, role))) {
+        return false;
+      }
+
+      await this.resolveAndMark(claimId, threadId);
     }
 
-    if (await this.github.resolveThread(claim.githubThreadId)) {
-      await this.docket.markThreadResolved(claim.id);
+    return true;
+  }
+
+  private async resolveAndMark(claimId: number, threadId: string): Promise<void> {
+    if (await this.github.resolveThread(threadId)) {
+      await this.docket.markThreadResolved(claimId);
     }
   }
 
@@ -382,44 +462,22 @@ export class OrchestratorService {
   private async claimsTurn(
     loaded: LoadedCase,
     clone: Clone,
+    oldClaims: CarriedClaim[],
     next: (claims: { status: ClaimStatus }[]) => RoleType
   ): Promise<boolean> {
-    const { facts, text } = clone;
-    const answer = await this.runner.run('claims', claimsPrompt(loaded, facts, text), clone.path);
+    const { facts, text, files } = clone;
+    const prompt = claimsPrompt(loaded, facts, text, oldClaims);
+    const answer = await this.runner.run('claims', prompt, clone.path);
+    checkFollowUps(oldClaims, answer.followUps);
     checkClaimFiles(answer.claims, text);
     checkClaimLines(answer.claims);
-    const sorted = answer.claims.toSorted(
-      (first, second) => severityRank(first.severity) - severityRank(second.severity)
-    );
-    const newClaims = sorted.slice(0, claimLimit).map((claim, index) => {
-      const startLine = claim.startLine ?? null;
-      const endLine = claim.endLine ?? startLine;
-
-      return {
-        code: `C${index + 1}`,
-        filePath: claim.file,
-        startLine,
-        endLine,
-        subjectType:
-          startLine !== null && canAnchor(clone.files, claim.file, startLine, endLine ?? startLine)
-            ? 'line'
-            : 'file',
-        severity: claim.severity,
-        title: claim.title,
-        objection: claim.objection,
-      };
-    });
-    const scope = scopeOf(
-      facts,
-      sorted.slice(claimLimit).map(({ severity }) => severity)
-    );
-    const openClaims = newClaims.map(() => ({ status: 'OPEN' as const }));
+    const { newClaims, droppedSeverities } = firstTurnRows(answer, oldClaims, files);
 
     return this.save(loaded.id, {
       turn: 1,
       role: 'PROSECUTOR',
-      nextRole: next(openClaims),
-      payload: { ...answer, scope },
+      nextRole: next(newClaims),
+      payload: { ...answer, scope: scopeOf(facts, droppedSeverities) },
       newClaims,
     });
   }

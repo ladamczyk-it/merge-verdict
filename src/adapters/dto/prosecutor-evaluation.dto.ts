@@ -31,6 +31,14 @@ export class ProsecutorEvaluationDto {
   evaluations: ProsecutorEvaluation[];
 }
 
+export const answeredCodeProperties = (
+  statuses: readonly string[]
+): Record<'code' | 'status' | 'reason', object> => ({
+  code: { type: 'string', minLength: 1 },
+  status: { type: 'string', enum: [...statuses] },
+  reason: { type: 'string', minLength: 1, maxLength: 1000 },
+});
+
 export const prosecutorEvaluationSchema = {
   type: 'object',
   additionalProperties: false,
@@ -42,11 +50,7 @@ export const prosecutorEvaluationSchema = {
         type: 'object',
         additionalProperties: false,
         required: ['code', 'status', 'reason'],
-        properties: {
-          code: { type: 'string', minLength: 1 },
-          status: { type: 'string', enum: ['DISMISSED', 'UPHELD'] },
-          reason: { type: 'string', minLength: 1, maxLength: 1000 },
-        },
+        properties: answeredCodeProperties(['DISMISSED', 'UPHELD']),
       },
     },
   },

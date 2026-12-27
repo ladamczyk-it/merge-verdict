@@ -122,4 +122,44 @@ describe('starter skills', () => {
       'Keep an `argument` and a `quote` to 2,000 characters each. A longer answer is refused.'
     );
   });
+
+  it("the prosecutor's skill answers old claims first", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'Answer every old claim first, in `followUps`, by its code.'
+    );
+  });
+
+  it("the prosecutor's skill answers FIXED only on a fix in the diff", () => {
+    expect(readSkill('prosecutor')).toContain(
+      "Answer `FIXED` only when the diff shows the fix. When the diff can't show it, answer `CANT_TELL`."
+    );
+  });
+
+  it("the prosecutor's skill names the earlier claim of a duplicate", () => {
+    expect(readSkill('prosecutor')).toContain(
+      'Answer `DUPLICATE` when an old claim describes the same problem as an earlier one, and name that one in `duplicateOf`.'
+    );
+  });
+
+  it("the prosecutor's skill does not take a resolved thread for a fix", () => {
+    expect(readSkill('prosecutor')).toContain('A resolved thread is not proof of a fix.');
+  });
+
+  it("the attorney's skill answers a fix-only claim without MITIGATED", () => {
+    expect(readSkill('attorney')).toContain(
+      'When the prompt says a claim is disputed only on whether it is fixed, answer `DEFENDED` with a citation of the fix, or `CONCEDED`.'
+    );
+  });
+
+  it("the judge's skill rules on a fix-only claim on the fix alone", () => {
+    expect(readSkill('judge')).toContain(
+      'When the prompt says a claim is disputed only on whether it is fixed, rule only on that: `OVERRULED` means it is fixed.'
+    );
+  });
+
+  it("the judge's skill mentions the fixed claims without ruling on them", () => {
+    expect(readSkill('judge')).toContain(
+      'Mention the fixed claims in the summary, but never rule on them.'
+    );
+  });
 });

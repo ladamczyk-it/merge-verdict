@@ -1,4 +1,5 @@
 import { RetryableError } from '#src/common/retryable-error.js';
+import { SEVERITIES } from '#src/config/council-config.dto.js';
 import { parseDiff } from '#src/git/diff-lines.js';
 
 import { allowedDowngrades } from './transitions.js';
@@ -9,6 +10,47 @@ export function checkAnsweredCodes(askedCodes: string[], answeredCodes: string[]
 
   if (asked !== answered) {
     throw new RetryableError(`asked about the codes ${asked}, answered ${answered}`);
+  }
+}
+
+// SEVERITIES runs from the highest to the lowest.
+const isLower = (severity: string, than: string): boolean => {
+  const order: readonly string[] = SEVERITIES;
+
+  return order.indexOf(severity) > order.indexOf(than);
+};
+
+export function checkFollowUps(
+  askedClaims: { code: string; severity: string }[],
+  followUps: { code: string; duplicateOf?: string }[] = []
+): void {
+  const askedCodes = askedClaims.map(({ code }) => code);
+
+  checkAnsweredCodes(
+    askedCodes,
+    followUps.map(({ code }) => code)
+  );
+
+  const duplicates = new Set(
+    followUps.filter(({ duplicateOf }) => duplicateOf !== undefined).map(({ code }) => code)
+  );
+
+  const severities = new Map(askedClaims.map(({ code, severity }) => [code, severity]));
+
+  for (const { code, duplicateOf } of followUps) {
+    if (duplicateOf === undefined) {
+      continue;
+    }
+
+    const earlierCodes = askedCodes.slice(0, askedCodes.indexOf(code));
+
+    if (!earlierCodes.includes(duplicateOf) || duplicates.has(duplicateOf)) {
+      throw new RetryableError(`${code} can't be a duplicate of ${JSON.stringify(duplicateOf)}`);
+    }
+
+    if (isLower(severities.get(duplicateOf)!, severities.get(code)!)) {
+      throw new RetryableError(`${code} can't be a duplicate of the less severe ${duplicateOf}`);
+    }
   }
 }
 

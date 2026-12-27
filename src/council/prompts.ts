@@ -1,6 +1,7 @@
 import { allowedDowngrades, askedClaims, claimLimit } from './transitions.js';
 import { cleanText, createDelimiters } from './untrusted-text.js';
 
+import type { CarriedClaim } from './carried-claims.js';
 import type { Case, CaseEvent, Claim } from '#generated/prisma/client.js';
 import type { PreflightFacts } from '#src/git/preflight-facts.js';
 
@@ -19,22 +20,26 @@ type DebatedClaim = Pick<
   | 'defenseText'
   | 'defenseCitation'
   | 'proposedSeverity'
->;
+> &
+  Partial<Pick<Claim, 'isFixOnly' | 'followUpStatus'>>;
 
 type Turn = Pick<CaseEvent, 'turn' | 'payload'>;
 
-interface Evaluations {
+interface Reasons {
   evaluations?: { code: string; reason: string }[];
+  followUps?: { code: string; reason: string }[];
 }
 
 // The payloads were validated before they were saved.
 function lastReasons(events: Turn[]): Map<string, string> {
-  const latest = events
+  const newestFirst = events
     .toSorted((first, second) => second.turn - first.turn)
-    .map(({ payload }) => (payload as Evaluations).evaluations)
-    .find((evaluations) => evaluations !== undefined);
+    .map(({ payload }) => payload as Reasons);
+  const followUps = newestFirst.flatMap((payload) => payload.followUps ?? []);
+  const latest = newestFirst.find(({ evaluations }) => evaluations !== undefined)?.evaluations;
 
-  return new Map(latest?.map(({ code, reason }) => [code, reason]));
+  // The later entry wins, so an evaluation replaces the follow-up reason.
+  return new Map([...followUps, ...(latest ?? [])].map(({ code, reason }) => [code, reason]));
 }
 
 // JSON keeps a role's text, and the file names in it, from posing as another claim or field.
@@ -57,7 +62,31 @@ function claimsJson(claims: DebatedClaim[], reasons = new Map<string, string>())
   );
 }
 
-const listCodes = (claims: DebatedClaim[]) => claims.map(({ code }) => code).join(', ') || 'none';
+// Their texts came from a model and from PR text, so they are quoted like any other.
+function oldClaimsJson(claims: CarriedClaim[]): string {
+  return JSON.stringify(
+    claims.map((claim) => ({
+      code: claim.code,
+      file: claim.filePath,
+      startLine: claim.startLine,
+      endLine: claim.endLine,
+      severity: claim.severity,
+      title: claim.title,
+      objection: claim.objection,
+    }))
+  );
+}
+
+const listCodes = (claims: { code: string }[]) =>
+  claims.map(({ code }) => code).join(', ') || 'none';
+
+function fixOnlyNotice(asked: DebatedClaim[]): string[] {
+  const fixOnly = asked.filter(({ isFixOnly }) => isFixOnly);
+
+  return fixOnly.length > 0
+    ? [`These claims are disputed only on whether they are fixed: ${listCodes(fixOnly)}`]
+    : [];
+}
 
 // The labels must be literals from this file: wrap does not escape them.
 function assemble(
@@ -82,15 +111,23 @@ function assemble(
 export function claimsPrompt(
   pullRequest: PullRequestText,
   facts: PreflightFacts,
-  diff: string
+  diff: string,
+  oldClaims: CarriedClaim[] = []
 ): string {
-  return assemble(
-    [
-      `Raise your claims against this pull request: at most ${claimLimit} claims, the most severe ones.`,
-    ],
-    pullRequest,
-    { facts: JSON.stringify(facts), diff }
-  );
+  const instructions = [
+    `Raise your claims against this pull request: at most ${claimLimit} claims, the most severe ones.`,
+  ];
+  const blocks: Record<string, string> = { facts: JSON.stringify(facts), diff };
+
+  if (oldClaims.length > 0) {
+    instructions.push(
+      `Answer each of these old claims in followUps: ${listCodes(oldClaims)}`,
+      `Do not raise an old claim again as a new one. The limit of ${claimLimit} is for new claims only.`
+    );
+    blocks['old-claims'] = oldClaimsJson(oldClaims);
+  }
+
+  return assemble(instructions, pullRequest, blocks);
 }
 
 export function evaluationPrompt(
@@ -101,7 +138,10 @@ export function evaluationPrompt(
   const asked = askedClaims(claims, 'PROSECUTOR');
 
   return assemble(
-    [`Evaluate the Attorney's answers. Answer these claims: ${listCodes(asked)}`],
+    [
+      `Evaluate the Attorney's answers. Answer these claims: ${listCodes(asked)}`,
+      ...fixOnlyNotice(asked),
+    ],
     pullRequest,
     { claims: claimsJson(asked), diff }
   );
@@ -114,8 +154,9 @@ export function defensePrompt(
   blockOnSeverities: string[]
 ): string {
   const asked = askedClaims(claims, 'ATTORNEY');
-  const allowed = asked.map(({ code, severity }) => {
-    const lower = allowedDowngrades(severity, blockOnSeverities).join(', ') || 'none';
+  const allowed = asked.map(({ code, severity, isFixOnly }) => {
+    const downgrades = isFixOnly ? [] : allowedDowngrades(severity, blockOnSeverities);
+    const lower = downgrades.join(', ') || 'none';
 
     return `${code}: ${lower}`;
   });
@@ -124,6 +165,7 @@ export function defensePrompt(
     [
       'Answer these claims. After each code are the severities you may propose with MITIGATED.',
       allowed.join('\n'),
+      ...fixOnlyNotice(asked),
     ],
     pullRequest,
     { claims: claimsJson(asked, lastReasons(events)) }
@@ -140,18 +182,22 @@ export function verdictPrompt(
   const deadlocked = askedClaims(claims, 'JUDGE');
   // A dropped claim is left out: the judge never sees it.
   const agreed = claims.filter(({ status }) => status === 'CONCEDED');
+  const fixed = claims.filter(({ followUpStatus }) => followUpStatus === 'FIXED');
   const { full, partial, too_large: tooLarge, binary, ignored } = coverage;
 
   return assemble(
     [
       `Rule on these claims: ${listCodes(deadlocked)}`,
+      ...fixOnlyNotice(deadlocked),
       `Do not rule on these agreed claims: ${listCodes(agreed)}`,
+      ...(fixed.length > 0 ? [`Do not rule on these fixed claims: ${listCodes(fixed)}`] : []),
       `Changed files by how much of them is in the diff: full ${full}, partial ${partial}, too large ${tooLarge}, binary ${binary}, ignored ${ignored}`,
     ],
     pullRequest,
     {
       'deadlocked-claims': claimsJson(deadlocked, lastReasons(events)),
       'agreed-claims': claimsJson(agreed),
+      ...(fixed.length > 0 && { 'fixed-claims': claimsJson(fixed) }),
       diff,
     }
   );
