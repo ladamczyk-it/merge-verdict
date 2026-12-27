@@ -16,6 +16,7 @@ const completeClaims = {
       severity: 'BLOCKER',
       title: 'Limit is never reset',
       objection: 'The counter only grows, so the 6th request is refused forever.',
+      sourceComment: 'R1',
     },
   ],
 };
@@ -74,6 +75,10 @@ describe('role outputs', () => {
     );
   });
 
+  it('the claim schema does not require sourceComment', () => {
+    expect(prosecutorClaimsSchema.properties.claims.items.required).not.toContain('sourceComment');
+  });
+
   it('the complete evaluation has the keys of the schema item', () => {
     expect(Object.keys(completeEvaluation.evaluations[0]).sort()).toStrictEqual(
       Object.keys(prosecutorEvaluationSchema.properties.evaluations.items.properties).sort()
@@ -122,6 +127,22 @@ describe('role outputs', () => {
 
     await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
       `claims.0.${field}`
+    );
+  });
+
+  it('a claim with sourceComment R1 validates', async () => {
+    const claim = { ...completeClaims.claims[0], sourceComment: 'R1' };
+
+    const result = await parseAndValidate(ProsecutorClaimsDto, { claims: [claim] });
+
+    expect(result.claims[0].sourceComment).toBe('R1');
+  });
+
+  it.each(['', 1, null])('a claim with sourceComment %j is refused', async (sourceComment) => {
+    const claim = { ...completeClaims.claims[0], sourceComment };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      'claims.0.sourceComment'
     );
   });
 

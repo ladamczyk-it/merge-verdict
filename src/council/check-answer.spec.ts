@@ -5,9 +5,11 @@ import {
   checkAnsweredCodes,
   checkClaimFiles,
   checkClaimLines,
+  checkClaimSources,
   checkFollowUps,
   checkProposedSeverity,
 } from './check-answer.js';
+import type { CommentSource } from './comment-budget.js';
 
 describe('checkAnsweredCodes', () => {
   it.each([
@@ -59,6 +61,98 @@ describe('checkClaimFiles', () => {
     const whole = new Map([...wholeFiles, ['src/b.ts', []]]);
 
     expect(() => checkClaimFiles([{ file: 'src/b.ts' }], diffText, whole)).toThrow(RetryableError);
+  });
+});
+
+describe('checkClaimSources', () => {
+  const sources = new Map<string, CommentSource>([
+    ['R1', { kind: 'main', url: 'https://example.test/1' }],
+    ['R2', { kind: 'main', url: 'https://example.test/2' }],
+    ['R3', { kind: 'review', url: 'https://example.test/3' }],
+  ]);
+
+  it('throws for the unknown ref R9', () => {
+    const claims = [{ file: 'src/a.ts', sourceComment: 'R9' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).toThrow(RetryableError);
+  });
+
+  it('passes a claim without a source beside one with the known ref R1', () => {
+    const claims = [{ file: 'src/a.ts' }, { file: 'src/a.ts', sourceComment: 'R1' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
+  });
+
+  it('accepts claims from two main comments', () => {
+    const claims = [
+      { file: 'src/a.ts', sourceComment: 'R1' },
+      { file: 'src/a.ts', sourceComment: 'R2' },
+    ];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
+  });
+
+  it.each(['R1', 'R3'])('refuses a claim from %s on a file outside the whole diff', (ref) => {
+    const claims = [{ file: 'src/b.ts', sourceComment: ref }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).toThrow(RetryableError);
+  });
+
+  it('accepts a claim from a review comment on a file in the whole diff', () => {
+    const claims = [{ file: 'src/a.ts', sourceComment: 'R3' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
+  });
+});
+
+describe('checkClaimSources on a claim from a thread', () => {
+  const thread = (threadId: string): CommentSource => ({
+    kind: 'thread',
+    threadId,
+    rootCommentId: 1n,
+    path: 'src/gone.ts',
+    isCouncilThread: false,
+  });
+  const sources = new Map([
+    ['R1', thread('T1')],
+    ['R2', thread('T1')],
+    ['R3', thread('T2')],
+  ]);
+
+  it("accepts the thread's own path when the whole diff no longer has it", () => {
+    const claims = [{ file: 'src/gone.ts', sourceComment: 'R1' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
+  });
+
+  it('refuses another file outside the whole diff', () => {
+    const claims = [{ file: 'src/b.ts', sourceComment: 'R1' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).toThrow(RetryableError);
+  });
+
+  it('accepts another file that is in the whole diff', () => {
+    const claims = [{ file: 'src/a.ts', sourceComment: 'R1' }];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
+  });
+
+  it('refuses two claims from two comments of one thread', () => {
+    const claims = [
+      { file: 'src/a.ts', sourceComment: 'R1' },
+      { file: 'src/a.ts', sourceComment: 'R2' },
+    ];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).toThrow(RetryableError);
+  });
+
+  it('accepts claims from two threads', () => {
+    const claims = [
+      { file: 'src/a.ts', sourceComment: 'R1' },
+      { file: 'src/a.ts', sourceComment: 'R3' },
+    ];
+
+    expect(() => checkClaimSources(claims, sources, wholeFiles)).not.toThrow();
   });
 });
 

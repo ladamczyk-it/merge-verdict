@@ -1,6 +1,7 @@
 import { RetryableError } from '#src/common/retryable-error.js';
 import { parseDiff, type DiffFiles } from '#src/git/diff-lines.js';
 
+import type { CommentSource } from './comment-budget.js';
 import { allowedDowngrades } from './transitions.js';
 
 export function checkAnsweredCodes(askedCodes: string[], answeredCodes: string[]): void {
@@ -51,6 +52,42 @@ export function checkClaimFiles(
     throw new RetryableError(
       `a claim is on ${JSON.stringify(unknown.file)}, which is not in the diff`
     );
+  }
+}
+
+export function checkClaimSources(
+  claims: { file: string; sourceComment?: string }[],
+  sources: ReadonlyMap<string, CommentSource>,
+  wholeFiles: DiffFiles
+): void {
+  const usedThreadIds = new Set<string>();
+
+  for (const { file, sourceComment } of claims) {
+    if (sourceComment === undefined) {
+      continue;
+    }
+
+    const source = sources.get(sourceComment);
+
+    if (!source) {
+      throw new RetryableError(`a claim is from ${JSON.stringify(sourceComment)}, an unknown ref`);
+    }
+
+    const isThreadPath = source.kind === 'thread' && source.path === file;
+
+    if (!wholeFiles.has(file) && !isThreadPath) {
+      throw new RetryableError(
+        `a claim is on ${JSON.stringify(file)}, which is not in the pull request's diff`
+      );
+    }
+
+    if (source.kind === 'thread') {
+      if (usedThreadIds.has(source.threadId)) {
+        throw new RetryableError(`two claims use the thread of ${JSON.stringify(sourceComment)}`);
+      }
+
+      usedThreadIds.add(source.threadId);
+    }
   }
 }
 

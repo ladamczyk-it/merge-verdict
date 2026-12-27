@@ -1,7 +1,7 @@
 import type { CommentRecord, PullRequestRecords, ThreadRecords } from './stenographer.service.js';
 import type { Suggestion } from './suggestions.js';
 
-type CommentSource =
+export type CommentSource =
   | {
       kind: 'thread';
       threadId: string;
