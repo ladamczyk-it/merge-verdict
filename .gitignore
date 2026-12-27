@@ -13,3 +13,4 @@ data/*
 *.local.json
 *.local.md
 .qoq
+.claude/skills

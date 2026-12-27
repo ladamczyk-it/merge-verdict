@@ -10,9 +10,9 @@ services:
       - ./data:/data
       - ./council.config.yaml:/app/council.config.yaml:ro
       - ./skills:/app/skills:ro
-      # Subscription logins. Writable, because the CLIs refresh their tokens.
-      - ~/.claude:/home/node/.claude
-      # The container's own agy folder and login, apart from the host's.
+      # The container's own CLI folders and logins, apart from the host's.
+      # Writable, because the CLIs refresh their tokens.
+      - ./data/claude:/home/node/.claude
       - ./data/agy:/home/node/.gemini/antigravity-cli
       # The repo's settings over those in both login folders, so none of their allow rules apply.
       - ./docker/claude-settings.json:/home/node/.claude/settings.json:ro
@@ -23,21 +23,13 @@ services:
     tmpfs:
       - /tmp/pr-council:uid=1000,gid=1000,mode=700
       - /home/node/.gemini:uid=1000,gid=1000,mode=700
-      # Empty over the extensions and session history in both login folders.
+      # Empty at every start, so nothing in them passes from one container to the next.
       - /home/node/.claude/plugins:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/skills:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/agents:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/commands:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/rules:uid=1000,gid=1000,mode=700
       - /home/node/.claude/backups:uid=1000,gid=1000,mode=700
       - /home/node/.claude/projects:uid=1000,gid=1000,mode=700
       - /home/node/.claude/sessions:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/daemon:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/shell-snapshots:uid=1000,gid=1000,mode=700
+      - /home/node/.claude/session-env:uid=1000,gid=1000,mode=700
       - /home/node/.claude/file-history:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/paste-cache:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/plans:uid=1000,gid=1000,mode=700
-      - /home/node/.claude/jobs:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/skills:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/mcp:uid=1000,gid=1000,mode=700
       - /home/node/.gemini/antigravity-cli/plugin_data:uid=1000,gid=1000,mode=700

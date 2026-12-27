@@ -11,6 +11,7 @@ const docket = new DocketService(prisma);
 const createdIds: number[] = [];
 
 const longAgo = new Date('2020-01-01T00:00:00Z');
+const lastError = 'the engine failed';
 
 const createCase = async (data: Partial<Prisma.CaseCreateInput> = {}) => {
   const created = await prisma.case.create({
@@ -237,6 +238,21 @@ describe('DocketService.closeCase', () => {
     expect(loaded).toMatchObject({ status, githubReviewId: 9_007_199_254_740_993n });
     expect(loaded?.resolvedAt?.getTime()).toBeGreaterThanOrEqual(before);
   });
+
+  it.each(['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const)(
+    'clears lastError and keeps retryCount when closed on %s',
+    async (event) => {
+      const id = await createCase({
+        status: 'AWAITING_JUDGE',
+        lastError,
+        retryCount: 1,
+      });
+
+      await expect(docket.closeCase(id, event, 9n)).resolves.toBe(true);
+
+      expect(await docket.load(id)).toMatchObject({ lastError: null, retryCount: 1 });
+    }
+  );
 });
 
 describe("DocketService.saveTurn on the prosecutor's and the judge's turns", () => {
@@ -386,6 +402,46 @@ describe('DocketService.load', () => {
 
   it('gives null for an unknown case', async () => {
     await expect(docket.load(-1)).resolves.toBeNull();
+  });
+});
+
+describe('DocketService keeps lastError until the case resolves', () => {
+  it('keeps lastError when a running case saves a turn', async () => {
+    const id = await createCase({ status: 'QUEUED', lastError });
+
+    await expect(docket.saveTurn(id, firstTurn)).resolves.toBe(true);
+
+    expect(await docket.load(id)).toMatchObject({ status: 'IN_PROGRESS', lastError });
+  });
+
+  it('keeps lastError when a due retry is taken', async () => {
+    const id = await createCase({
+      status: 'RETRY_WAIT',
+      retryCount: 1,
+      nextRetryAt: longAgo,
+      lastError,
+    });
+
+    await expect(docket.takeCase(id, 10)).resolves.toMatchObject({ status: 'IN_PROGRESS' });
+
+    expect(await docket.load(id)).toMatchObject({ status: 'IN_PROGRESS', lastError });
+  });
+
+  it('keeps lastError when a running case is superseded', async () => {
+    const prUpdatedAt = new Date('2026-12-24T10:00:00Z');
+    const id = await createCase({ status: 'IN_PROGRESS', lastError, prUpdatedAt });
+
+    await expect(docket.supersedeCase(id, prUpdatedAt)).resolves.toBe(true);
+
+    expect(await docket.load(id)).toMatchObject({ status: 'SUPERSEDED', lastError });
+  });
+
+  it('refuses to close a FAILED_PERMANENT case and keeps lastError', async () => {
+    const id = await createCase({ status: 'FAILED_PERMANENT', lastError });
+
+    await expect(docket.closeCase(id, 'APPROVE', 9n)).resolves.toBe(false);
+
+    expect(await docket.load(id)).toMatchObject({ status: 'FAILED_PERMANENT', lastError });
   });
 });
 

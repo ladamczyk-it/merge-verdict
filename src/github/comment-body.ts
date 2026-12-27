@@ -1,3 +1,5 @@
+import { cutText } from '#src/common/cut-text.js';
+
 import type { RoleType } from '#generated/prisma/enums.js';
 
 export const roleLabels: Record<RoleType, string> = {
@@ -29,13 +31,41 @@ const sanitize = (text: string): string =>
     // fences contain too: a greedy run would be quadratic.
     .replace(/s(?=uggestion)(?<=[`~]{3}(?:(?![\r\n\u2028\u2029])\s)*s)/gi, `$&${ZWSP}`);
 
+// No run of 3+ fence characters is left, in the text or in any prefix of it.
+const breakRuns = (text: string): string => text.replace(/`{2}(?=`)|~{2}(?=~)/g, `$&${ZWSP}`);
+
+// Closes a fence left open, so that what follows the text is not rendered as code. Where a run of
+// 3+ is anything but a plain fence, Markdown's rules are not guessed: the runs are broken.
+const closeOrBreakFences = (text: string): string => {
+  let fence = '';
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (fence) {
+      // A closer is a run of one character: it starts with the opener only if it is long enough.
+      if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) {
+        fence = '';
+      }
+    } else if (/`{3}|~{3}/.test(line)) {
+      const opener = /^(`{3,}|~{3,})[^`~]*$/.exec(line)?.[1];
+      if (!opener) {
+        return breakRuns(text);
+      }
+      fence = opener;
+    }
+  }
+  return fence ? `${text}\n${fence}` : text;
+};
+
 export const buildBody = (text: string, marker: string): string => {
   const sanitized = sanitize(text.slice(0, bodyLengthLimit));
-  const whole = `${sanitized}\n\n${marker}`;
+  const tail = `\n\n${marker}`;
+  const whole = closeOrBreakFences(sanitized) + tail;
   if (text.length <= bodyLengthLimit && whole.length <= bodyLengthLimit) {
     return whole;
   }
-  const ending = `\n\n[shortened]\n\n${marker}`;
-  const head = sanitized.slice(0, bodyLengthLimit - ending.length).replace(/[\uD800-\uDBFF]$/, '');
-  return head + ending;
+  const ending = `\n\n[shortened]${tail}`;
+  const room = bodyLengthLimit - ending.length;
+  // The fence rule runs on the cut text; the spare characters are for the closing fence.
+  const head = cutText(sanitized, room - 100);
+  const closed = closeOrBreakFences(head);
+  return (closed.length <= room ? closed : cutText(breakRuns(head), room)) + ending;
 };
