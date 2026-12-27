@@ -11,7 +11,7 @@ export type CommentSource =
     }
   | { kind: 'main' | 'review'; url: string };
 
-interface PromptComment {
+export interface PromptComment {
   ref?: string;
   author: string;
   isBot: boolean;
