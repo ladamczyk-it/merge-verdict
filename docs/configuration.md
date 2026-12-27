@@ -1,0 +1,118 @@
+# Configuration & Operations
+
+## Environment variables
+
+Configured in `.env` (loaded at startup):
+
+| Variable                     | Required | Default                                               | Description                                                                                                              |
+| ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
+| `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/pr-council.db`. Local dev: `file:./var/dev.db`.                               |
+| `COUNCIL_CONFIG_PATH`        | No       | `./council.config.yaml`                               | Path to YAML configuration file.                                                                                         |
+| `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
+| `GITHUB_APP_ID`              | Yes      | —                                                     | GitHub App ID.                                                                                                           |
+| `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                       |
+| `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric installation ID for the single target App installation.                                                          |
+| `TARGET_EVENTS`              | No       | `opened,synchronize,reopened,ready_for_review,edited` | Comma-separated subset of those five `pull_request` actions. `edited` triggers a case only when the base branch changes. |
+
+## `council.config.yaml`
+
+Validated strictly at boot via `class-validator` (`CouncilConfig`). An invalid file stops startup.
+
+```yaml
+max_turns: 5
+block_on_severities: ['BLOCKER']
+
+retry:
+  poll_cron: '*/60 * * * * *'
+  cli_timeout_seconds: 180
+  max_retry_attempts: 10
+  backoff_minutes: [2, 5, 15, 30, 60]
+
+diff:
+  ignore_globs:
+    - '*.lock'
+    - '*-lock.json'
+    - '*-lock.yaml'
+    - npm-shrinkwrap.json
+    - go.sum
+    - '**/*.min.js'
+    - '**/dist/**'
+    - '**/coverage/**'
+    - '**/*.map'
+    - '**/*.snap'
+  max_diff_bytes: 120000
+  context_lines: 3
+
+roles:
+  prosecutor:
+    engine: claude
+    model: sonnet
+    effort: medium
+    skill_path: ./skills/prosecutor/SKILL.md
+    tools: []
+  attorney:
+    engine: agy
+    model: gemini-helium
+    effort: high
+    skill_path: ./skills/attorney/SKILL.md
+    tools: ['read', 'grep', 'glob']
+  judge:
+    engine: claude
+    model: opus
+    effort: high
+    skill_path: ./skills/judge/SKILL.md
+    tools: ['read']
+```
+
+### Notable constraints
+
+- **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
+- **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
+- **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).
+- **`diff.ignore_globs`**: A glob without `/` matches that filename in any directory (like `.gitignore`).
+- **`diff.context_lines`**: Affects only the diff shown to the prosecutor. Comment-line validation always checks against a separate 3-line-context diff matching GitHub.
+- **`roles.<name>.tools`**: Only read-only `repo` MCP tools are permitted: `read`, `grep`, `glob`.
+- **`agy` quirks**:
+  - `agy` 1.6.x rejects `--effort` with `gemini-2.5-pro` and `gemini-4-helium`; use `gemini-helium`.
+  - Linux caps a single CLI argument at 131,071 bytes, and `agy` receives the prompt via `-p=...`. Keep `diff.max_diff_bytes` comfortably under 128 KiB if a role with a large prompt (like `prosecutor`) uses `agy`.
+
+Changes to `council.config.yaml` take effect only after a restart:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+## HTTP endpoints
+
+| Method & Path           | Access                | Description                                                                                                                                                                                        |
+| ----------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /webhooks/github` | Public (HMAC-signed)  | Receives `pull_request` events (`application/json`). Answers `202` with `{ caseId }` or `{ ignored }`, `401` on invalid signature, `400` on malformed payload, `503` if GitHub access check fails. |
+| `GET /cases`            | Localhost `Host` only | Lists cases newest first. Query params: `repo=owner/name`, `status=<CaseStatus>`, `limit` (default `50`, max `100`), `before=<caseId>`.                                                            |
+| `GET /cases/:id`        | Localhost `Host` only | Full case details, including `claims` and `events`. `404` if unknown.                                                                                                                              |
+| `POST /cases/:id/retry` | Localhost `Host` only | Re-queues a `RETRY_WAIT` or `FAILED_PERMANENT` case (`202` with `{ caseId }`). Answers `409` if not retryable, not the newest case of its PR, or changed concurrently.                             |
+| `GET /health`           | Unauthenticated       | Checks SQLite (`SELECT 1`, 5 s timeout) and runs `<cli> --version` for each configured engine (cached 60 s). Returns `200` if all `ok`, `503` otherwise. Set monitor timeout above 6 s.            |
+
+> [!CAUTION]
+> The `/cases` routes have **no authentication**. `LocalHostGuard` rejects requests whose `Host` header is not `localhost`, `127.0.0.1`, or `[::1]` (403) to block DNS rebinding, but it is **not** a login. Expose only `/webhooks/github` to the internet. Note also that a web page open in a browser on the same machine can still send a `POST /cases/:id/retry` request.
+
+## Day-to-day operations
+
+| Task                                                     | Command                                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Start / apply repo code updates                          | `docker compose up -d --build` _(without `--build`, the old image keeps running)_ |
+| Apply `council.config.yaml` or host `agy` binary updates | `docker compose up -d --force-recreate`                                           |
+| Tail logs                                                | `docker compose logs -f pr-council`                                               |
+| List permanently failed cases                            | `curl -s "http://127.0.0.1:3000/cases?status=FAILED_PERMANENT"`                   |
+| Retry a failed case                                      | `curl -X POST http://127.0.0.1:3000/cases/<id>/retry`                             |
+| Check Claude login expiry                                | `docker compose run --rm pr-council claude auth status`                           |
+| Check `agy` login status                                 | `docker compose run --rm pr-council agy login --status`                           |
+| Re-authenticate Claude Code                              | `docker compose run --rm pr-council claude auth login`                            |
+| Re-authenticate `agy`                                    | `docker compose run --rm pr-council agy login --no-browser`                       |
+
+### What persists in `data/`
+
+- `data/pr-council.db` — SQLite database containing all cases, claims, and turn events. Back this up if you want review history preserved.
+- `data/claude/` — Container's Claude Code login state (sessions, plugins, backups, projects, file-history, and session-env are mounted as `tmpfs` and reset on every container start).
+- `data/agy/` — Container's `agy` login state (skills, mcp, knowledge, conversations, brain, bin, plugin_data, and implicit are mounted as `tmpfs` and reset on every container start).
+- Read-only overrides from `docker/` (`claude-settings.json`, `agy-settings.json`, `empty.md`) cover both CLIs' settings files and Claude's `CLAUDE.md` so no host allow rules apply.
