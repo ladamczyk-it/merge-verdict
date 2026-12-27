@@ -45,6 +45,8 @@ In the GitHub App's settings (not a webhook per repository):
 
 Only pull requests by authors with write access get a review, never drafts or bots.
 
+A review that is running stops without a verdict when its pull request becomes a draft or gets a new commit. A new review starts only from an event in `TARGET_EVENTS`, so if you leave out `synchronize` or `ready_for_review`, a pull request that gets a new commit or leaves draft may have no review at all.
+
 GitHub does not resend a failed delivery. After a 503 (the access check failed), redeliver it from the App's settings.
 
 Turn on "Dismiss stale approvals" on the reviewed repositories, because the council does not withdraw its own approval. That the setting also covers a changed base branch is untested.
