@@ -52,6 +52,11 @@ class ProsecutorClaim {
   @IsNotEmpty()
   @MaxLength(2000)
   objection: string;
+
+  @ValidateIf((_claim, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  sourceComment?: string;
 }
 
 class FollowUp {
@@ -124,6 +129,11 @@ export const prosecutorClaimsSchema = {
           severity: { type: 'string', enum: [...SEVERITIES] },
           title: { type: 'string', minLength: 1, maxLength: 200 },
           objection: { type: 'string', minLength: 1, maxLength: 2000 },
+          sourceComment: {
+            type: 'string',
+            description: 'The ref of the comment the claim comes from. Omit it otherwise.',
+            minLength: 1,
+          },
         },
       },
     },

@@ -12,6 +12,7 @@ import {
   DocketService,
   type CaseHistory,
   type CompletedTurn,
+  type FirstTurnExtras,
   type LoadedCase,
 } from './docket.service.js';
 import {
@@ -22,9 +23,17 @@ import {
   checkProposedSeverity,
 } from './check-answer.js';
 import { checkCitation } from './citation.js';
-import { finalReviewText, followUpText, noticeText, replyText } from './comments.js';
+import { selectComments, type SelectedComments } from './comment-budget.js';
+import {
+  claimReplyText,
+  finalReviewText,
+  followUpText,
+  noticeText,
+  replyText,
+} from './comments.js';
 import { firstTurnRows } from './first-turn.js';
 import { claimsPrompt, defensePrompt, evaluationPrompt, verdictPrompt } from './prompts.js';
+import { StenographerService } from './stenographer.service.js';
 import {
   askedClaims,
   decideVerdict,
@@ -97,9 +106,13 @@ const scopeOf = (
   droppedSeverities,
 });
 
+const firstTurnOf = ({ events }: LoadedCase): FirstTurnExtras =>
+  (events[0]?.payload ?? {}) as unknown as FirstTurnExtras;
+
 // Turn 1 saves it, whichever role writes that turn.
-const savedScope = ({ id, events }: LoadedCase): ReviewScope => {
-  const { scope } = (events[0]?.payload ?? {}) as unknown as { scope?: ReviewScope };
+const savedScope = (loaded: LoadedCase): ReviewScope => {
+  const { id } = loaded;
+  const { scope } = firstTurnOf(loaded);
 
   if (!scope) {
     throw new Error(`case ${id} has no review scope on turn 1`);
@@ -149,6 +162,7 @@ export class OrchestratorService {
     private readonly runner: RunnerService,
     private readonly git: GitService,
     private readonly github: GitHubService,
+    private readonly stenographer: StenographerService,
     private readonly config: CouncilConfig
   ) {}
 
@@ -255,18 +269,14 @@ export class OrchestratorService {
 
   /** `false` ends the run: the case or the turn is no longer ours. */
   private async takeTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
-    // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
-    const history = loaded.currentTurn === 0 ? clone.history : undefined;
-    const oldClaims = history ? carryClaims(history) : [];
-    const opener = clone.text === '' && oldClaims.length === 0 ? 'JUDGE' : 'PROSECUTOR';
-    const role = loaded.currentTurn === 0 ? opener : loaded.nextRole;
+    if (loaded.currentTurn === 0) {
+      return this.firstTurn(loaded, clone);
+    }
+
+    const role = loaded.nextRole;
 
     // The checkout can take minutes, so the lock is renewed again before the CLI starts.
     if (!(await this.renew(loaded, role))) {
-      return false;
-    }
-
-    if (history && !(await this.resolveDrops(loaded, history, role))) {
       return false;
     }
 
@@ -278,16 +288,13 @@ export class OrchestratorService {
       return this.judgeTurn(loaded, clone, turn);
     }
 
-    if (turn === 1) {
-      return this.claimsTurn(loaded, clone, oldClaims, next);
-    }
-
     if (role === 'ATTORNEY') {
       const prompt = defensePrompt(
         loaded,
         loaded.claims,
         loaded.events,
-        this.config.block_on_severities
+        this.config.block_on_severities,
+        firstTurnOf(loaded).claimReplies
       );
       const payload = await this.runner.run('defense', prompt, clone.path);
       await this.checkDefense(loaded.claims, payload, clone.path);
@@ -296,7 +303,8 @@ export class OrchestratorService {
       return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
     }
 
-    const prompt = evaluationPrompt(loaded, loaded.claims, clone.text, clone);
+    const { claimReplies } = firstTurnOf(loaded);
+    const prompt = evaluationPrompt(loaded, loaded.claims, clone.text, clone, claimReplies);
     const payload = await this.runner.run('evaluation', prompt, clone.path);
     checkAsked(loaded.claims, role, payload.evaluations);
     const nextRoleAfter = next(withAnswers(loaded.claims, payload.evaluations));
@@ -304,15 +312,58 @@ export class OrchestratorService {
     return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
   }
 
-  private async judgeTurn(loaded: LoadedCase, clone: Clone, turn: number): Promise<boolean> {
-    const scope = turn === 1 ? scopeOf(clone, []) : savedScope(loaded);
+  private async firstTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
+    // Until turn 1 is saved, the old claims and the saved `nextRole` of a failed run may be stale.
+    const { history } = clone;
+    const oldClaims = carryClaims(history);
+    const hasNothingOld = clone.text === '' && oldClaims.length === 0;
+    const roleBeforeComments = hasNothingOld ? 'JUDGE' : 'PROSECUTOR';
+
+    // The checkout can take minutes, so the lock is renewed again before GitHub is asked.
+    if (
+      !(await this.renew(loaded, roleBeforeComments)) ||
+      !(await this.resolveDrops(loaded, history, roleBeforeComments))
+    ) {
+      return false;
+    }
+
+    const selected = selectComments(
+      await this.stenographer.read(loaded),
+      new Set(oldClaims.map(({ githubThreadId }) => githubThreadId)),
+      // Only a summary's reading counts: what a cut-off case read is new again.
+      (history.lastSummary && firstTurnOf(history.lastSummary).readComments) ?? {},
+      loaded
+    );
+    const role = hasNothingOld && selected.comments.length === 0 ? 'JUDGE' : 'PROSECUTOR';
+
+    // Reading asks GitHub about each author, so the case may be over by now.
+    if (!(await this.renew(loaded, role))) {
+      return false;
+    }
+
+    return role === 'JUDGE'
+      ? this.judgeTurn(loaded, clone, 1, selected)
+      : this.claimsTurn(loaded, clone, oldClaims, selected);
+  }
+
+  /** `selected` is given when the judge opens, so this is turn 1. */
+  private async judgeTurn(
+    loaded: LoadedCase,
+    clone: Clone,
+    turn: number,
+    selected?: SelectedComments
+  ): Promise<boolean> {
+    const scope = selected
+      ? { ...scopeOf(clone, []), commentsLeftOut: selected.leftOut }
+      : savedScope(loaded);
     const prompt = verdictPrompt(
       loaded,
       loaded.claims,
       loaded.events,
       scope.coverage,
       clone.text,
-      clone
+      clone,
+      firstTurnOf(loaded).claimReplies
     );
     const answer = await this.runner.run('verdict', prompt, clone.path);
     checkAsked(loaded.claims, 'JUDGE', answer.verdicts);
@@ -323,7 +374,12 @@ export class OrchestratorService {
       turn,
       role: 'JUDGE',
       nextRole: 'JUDGE',
-      payload: { ...answer, event, ...(turn === 1 && { scope }) },
+      payload: {
+        ...answer,
+        event,
+        // No old claim, so no replies.
+        ...(selected && { scope, readComments: selected.readComments, claimReplies: {} }),
+      },
     });
   }
 
@@ -413,7 +469,7 @@ export class OrchestratorService {
     return true;
   }
 
-  /** Turn 1: a new claim gets a thread, an old one a reply in the thread it has. */
+  /** Turn 1: a claim without a thread gets one, any other a reply in the thread it has. */
   private async openThreads(loaded: LoadedCase): Promise<boolean> {
     const unposted = loaded.claims.filter(
       ({ githubThreadId, isExistingThread }) => githubThreadId === null || isExistingThread
@@ -425,7 +481,7 @@ export class OrchestratorService {
       }
 
       if (claim.isExistingThread) {
-        await this.publishFollowUp(loaded, claim);
+        await this.replyInThread(loaded, claim);
       } else {
         const thread = await this.github.openThread(loaded, claim, anchorOf(claim));
         await this.docket.saveThread(claim.id, thread);
@@ -435,19 +491,29 @@ export class OrchestratorService {
     return true;
   }
 
-  private async publishFollowUp(loaded: LoadedCase, claim: Claim): Promise<void> {
-    // The answer was checked before it was saved, and every old claim has one.
-    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
-    const followUp = followUps!.find(({ code }) => code === claim.code)!;
-    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+  private async replyInThread(loaded: LoadedCase, claim: Claim): Promise<void> {
+    // Only an old claim has a follow-up answer; one from a comment is introduced instead.
+    const body =
+      claim.followUpStatus === null
+        ? claimReplyText(loaded, claim)
+        : this.followUpReply(loaded, claim);
 
-    await this.github.reply(loaded, claim, 1, followUpText(loaded, followUp, original));
+    await this.github.reply(loaded, claim, 1, body);
 
     if (isDropped(claim.status)) {
       await this.resolveThreadOf(claim);
     } else if (claim.isCouncilThread) {
       await this.github.reopenThread(claim.githubThreadId!);
     }
+  }
+
+  private followUpReply(loaded: LoadedCase, claim: Claim): string {
+    // The answer was checked before it was saved, and every old claim has one.
+    const { followUps } = loaded.events.at(-1)!.payload as unknown as ProsecutorClaimsDto;
+    const followUp = followUps!.find(({ code }) => code === claim.code)!;
+    const original = loaded.claims.find(({ code }) => code === followUp.duplicateOf);
+
+    return followUpText(loaded, followUp, original);
   }
 
   private async publishAnswer(
@@ -534,21 +600,37 @@ export class OrchestratorService {
     loaded: LoadedCase,
     clone: Clone,
     oldClaims: CarriedClaim[],
-    next: (claims: { status: ClaimStatus }[]) => RoleType
+    selected: SelectedComments
   ): Promise<boolean> {
     const { facts, text, files } = clone;
-    const prompt = claimsPrompt(loaded, facts, text, oldClaims, clone);
+    const prompt = claimsPrompt(loaded, facts, text, oldClaims, clone, selected);
     const answer = await this.runner.run('claims', prompt, clone.path);
     checkFollowUps(oldClaims, answer.followUps);
-    checkClaimFiles(answer.claims, text, files);
+    // A claim from a comment is checked in `firstTurnRows`: a thread's path can be outside the diff.
+    const unsourced = answer.claims.filter(({ sourceComment }) => sourceComment === undefined);
+    checkClaimFiles(unsourced, text, files);
     checkClaimLines(answer.claims);
-    const { newClaims, droppedSeverities } = firstTurnRows(answer, oldClaims, files);
+    const { newClaims, droppedSeverities, commentsNotTakenUp, claimReplies } = firstTurnRows(
+      answer,
+      oldClaims,
+      files,
+      selected
+    );
 
     return this.save(loaded.id, {
       turn: 1,
       role: 'PROSECUTOR',
-      nextRole: next(newClaims),
-      payload: { ...answer, scope: scopeOf(clone, droppedSeverities) },
+      nextRole: nextRole(newClaims, 1, this.config.max_turns),
+      payload: {
+        ...answer,
+        scope: {
+          ...scopeOf(clone, droppedSeverities),
+          commentsNotTakenUp,
+          commentsLeftOut: selected.leftOut,
+        },
+        readComments: selected.readComments,
+        claimReplies,
+      },
       newClaims,
     });
   }

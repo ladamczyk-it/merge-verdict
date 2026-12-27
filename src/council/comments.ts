@@ -66,7 +66,7 @@ interface FinalReview {
     Claim,
     'code' | 'status' | 'severity' | 'proposedSeverity' | 'githubRootCommentId'
   > &
-    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly'>>)[];
+    Partial<Pick<Claim, 'followUpStatus' | 'isFixOnly' | 'sourceCommentUrl'>>)[];
   scope: ReviewScope;
   summary: string;
 }
@@ -105,18 +105,45 @@ export function followUpText(
   ].join('\n\n');
 }
 
+/** The prosecutor's reply in a thread that a claim came from. */
+export function claimReplyText(
+  councilCase: ReviewedCase,
+  { code, severity, title, objection }: Pick<Claim, 'code' | 'severity' | 'title' | 'objection'>
+): string {
+  return [
+    roleLabels.PROSECUTOR,
+    `**${code} (${severity}): ${title.replace(/\s+/g, ' ')}** (Case ${councilCase.id})`,
+    objection,
+  ].join('\n\n');
+}
+
+const claimLink = (
+  councilCase: ReviewedCase,
+  { code, severity, githubRootCommentId: commentId }: FinalReview['claims'][number]
+) => {
+  const name = `${code} ${severity}`;
+
+  return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
+};
+
 const linkedClaimsLine = (
   label: string,
   councilCase: ReviewedCase,
   claims: FinalReview['claims']
 ) => {
-  const names = claims.map(({ code, severity, githubRootCommentId: commentId }) => {
-    const name = `${code} ${severity}`;
-
-    return commentId === null ? name : `[${name}](${commentUrl(councilCase, commentId)})`;
-  });
+  const names = claims.map((claim) => claimLink(councilCase, claim));
 
   return claims.length > 0 && `${label}: ${claims.length} (${names.join(', ')})`;
+};
+
+const fromCommentsLine = (councilCase: ReviewedCase, claims: FinalReview['claims']) => {
+  const names = claims.flatMap((claim) =>
+    claim.sourceCommentUrl
+      ? [`${claimLink(councilCase, claim)} ([comment](${claim.sourceCommentUrl}))`]
+      : []
+  );
+
+  return names.length > 0 && `From comments: ${names.join(', ')}`;
 };
 
 const isDuplicate = ({ followUpStatus }: FinalReview['claims'][number]) =>
@@ -176,6 +203,8 @@ const overLimitLine = (severities: string[]) => {
   );
 };
 
+const countLine = (label: string, count = 0) => count > 0 && `${label}: ${count}`;
+
 export function finalReviewText(councilCase: ReviewedCase, review: FinalReview): string {
   const { event, verdictSource, claims, scope, summary } = review;
   const lines = [
@@ -188,12 +217,15 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
     linkedClaimsLine('Fixed', councilCase, claims.filter(isFixed)),
     duplicatesLine(claims),
     droppedClaimsLine(claims),
+    fromCommentsLine(councilCase, claims),
     !scope.isIncremental &&
       scope.coverage.full + scope.coverage.partial === 0 &&
       'No file could be reviewed',
     unreviewedFilesLine(scope.coverage),
     ignoredFilesLine(scope),
     overLimitLine(scope.droppedSeverities),
+    countLine('Comments not taken up', scope.commentsNotTakenUp),
+    countLine('Comments left out for size', scope.commentsLeftOut),
   ];
 
   return [

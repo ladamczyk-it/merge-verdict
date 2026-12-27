@@ -10,6 +10,7 @@ import type { ProsecutorClaimsDto } from '#src/adapters/dto/prosecutor-claims.dt
 import type { ProsecutorEvaluationDto } from '#src/adapters/dto/prosecutor-evaluation.dto.js';
 import type { ReviewEvent } from '#src/github/github.service.js';
 
+import type { PromptComment } from './comment-budget.js';
 import type { ReviewScope } from './transitions.js';
 
 type NewClaim = Pick<
@@ -37,6 +38,14 @@ export interface CaseHistory {
   cutOff: LoadedCase[]; // oldest first
 }
 
+/** What turn 1 saves beside its answer, whichever role writes it. Older cases lack the comments. */
+export interface FirstTurnExtras {
+  scope?: ReviewScope;
+  readComments?: Record<string, string>;
+  /** By claim code. */
+  claimReplies?: Record<string, PromptComment[]>;
+}
+
 export type CompletedTurn = {
   turn: number; // the number of the turn being saved, from 1
   nextRole: RoleType;
@@ -44,10 +53,10 @@ export type CompletedTurn = {
 } & (
   | {
       role: 'PROSECUTOR';
-      payload: (ProsecutorClaimsDto | ProsecutorEvaluationDto) & { scope?: ReviewScope };
+      payload: (ProsecutorClaimsDto | ProsecutorEvaluationDto) & FirstTurnExtras;
     }
   | { role: 'ATTORNEY'; payload: AttorneyResponseDto }
-  | { role: 'JUDGE'; payload: JudgeVerdictDto & { event: ReviewEvent; scope?: ReviewScope } }
+  | { role: 'JUDGE'; payload: JudgeVerdictDto & { event: ReviewEvent } & FirstTurnExtras }
 );
 
 type CaseFailure =
