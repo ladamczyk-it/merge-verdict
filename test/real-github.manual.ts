@@ -64,6 +64,9 @@ const findForbidden = (html: string): string[] =>
     .filter(([, pattern]) => pattern.test(html))
     .map(([what]) => what);
 
+// Each code block on its own, so a check cannot match text that spans two of them.
+const codeBlocks = (html: string): string[] => html.match(/<pre\b[\s\S]*?<\/pre>/g) ?? [];
+
 describe('real GitHub', () => {
   let octokit: ReturnType<typeof createOctokit>;
   let service: GitHubService;
@@ -202,14 +205,6 @@ describe('real GitHub', () => {
   });
 
   it('renders a hostile comment without mention, image or suggestion', async () => {
-    // Print only: can an unclosed code block swallow the `[shortened]` note and the marker?
-    try {
-      const html = await render('unclosed', `\`\`\`\n${'a\n'.repeat(35_000)}`);
-      print('end of the unclosed code block', html.slice(-500));
-    } catch (error) {
-      print('unclosed code block not checked', String(error));
-    }
-
     const controlHtml = await renderRaw(controlText(pull.owner));
     print('unsanitized control comment', controlHtml);
     const html = await render('hostile', hostileText(pull.owner));
@@ -218,6 +213,36 @@ describe('real GitHub', () => {
     expect(findForbidden(controlHtml)).toStrictEqual(['mention link', 'image', 'suggestion']);
     expect(html).toContain('end of the hostile comment');
     expect(findForbidden(html)).toStrictEqual([]);
+  });
+
+  // Control: if GitHub does not show the note and the marker as code here, the two checks below prove nothing.
+  it('shows the note and the marker as code in an open fence that buildBody does not touch', async () => {
+    const note = 'control note inside the open fence';
+    const html = await renderRaw(
+      `\`\`\`\n${note}\n\n<!-- pr-council:manual=${councilCase.createdAt.getTime()}:control -->`
+    );
+    print('open fence control comment', html);
+
+    const inCode = codeBlocks(html).some(
+      (block) => block.includes(note) && block.includes('pr-council:manual=')
+    );
+    expect(inCode).toBe(true);
+  });
+
+  it('keeps the marker out of an open fence of 35,000 lines and shows the note outside code', async () => {
+    const html = await render('unclosed', `\`\`\`\n${'a\n'.repeat(35_000)}`);
+    print('open fence of 35,000 lines', html);
+
+    expect(html).not.toContain('pr-council:manual=');
+    expect(html).toContain('[shortened]');
+    expect(codeBlocks(html).some((block) => block.includes('[shortened]'))).toBe(false);
+  });
+
+  it('keeps the marker out of an open quoted fence', async () => {
+    const html = await render('quoted', '> ```\n> quoted code');
+    print('open quoted fence', html);
+
+    expect(html).not.toContain('pr-council:manual=');
   });
 
   it('resolves, resolves again and reopens without an error', async () => {
