@@ -31,6 +31,7 @@ const newPullRequest = () => {
     prTitle: 'Title',
     prBody: 'Body',
     prUpdatedAt: at(10),
+    installationId: 456n,
   };
 };
 
@@ -111,15 +112,29 @@ describe('DocketService.openCase next to other cases', () => {
 });
 
 describe('DocketService.openCase on a commit that has a case', () => {
-  it.each([...running, ...resolved])('creates nothing next to a %s case', async (status) => {
+  it.each([...running, ...resolved])(
+    'creates nothing and moves a %s case to the installation of the event',
+    async (status) => {
+      const event = newPullRequest();
+      const id = await caseOf(event, { status, currentTurn: 2 });
+
+      await expect(
+        council.docket.openCase({ ...event, installationId: 789n, prUpdatedAt: at(11) })
+      ).resolves.toStrictEqual({ ignored: 'this commit already has a case' });
+
+      await expect(casesOf(event)).resolves.toMatchObject([
+        { id, status, currentTurn: 2, installationId: 789n, prUpdatedAt: at(11) },
+      ]);
+    }
+  );
+
+  it('gives the installation of the event to a case without one', async () => {
     const event = newPullRequest();
-    await caseOf(event, { status });
+    await caseOf(event, { installationId: null });
 
-    await expect(council.docket.openCase(event)).resolves.toStrictEqual({
-      ignored: 'this commit already has a case',
-    });
+    await council.docket.openCase(event);
 
-    await expect(statusesOf(event)).resolves.toStrictEqual([status]);
+    await expect(casesOf(event)).resolves.toMatchObject([{ installationId: 456n }]);
   });
 
   it.each(['FAILED_PERMANENT', 'SUPERSEDED'] as const)(
@@ -128,9 +143,14 @@ describe('DocketService.openCase on a commit that has a case', () => {
       const event = newPullRequest();
       await caseOf(event, { status });
 
-      await expect(council.docket.openCase(event)).resolves.toStrictEqual(openedCase);
+      await expect(
+        council.docket.openCase({ ...event, installationId: 789n })
+      ).resolves.toStrictEqual(openedCase);
 
-      await expect(statusesOf(event)).resolves.toStrictEqual([status, 'QUEUED']);
+      await expect(casesOf(event)).resolves.toMatchObject([
+        { status, installationId: 456n },
+        { status: 'QUEUED', installationId: 789n },
+      ]);
     }
   );
 });
@@ -154,17 +174,23 @@ describe('DocketService.openCase on a commit reviewed before the last one', () =
 const outdated = { ignored: 'a newer event of this pull request was already handled' };
 
 describe('DocketService.openCase on events that arrive out of order', () => {
-  it('changes nothing for an event one second older than the last one', async () => {
-    const event = newPullRequest();
-    await caseOf(event);
-    const before = await casesOf(event);
+  it.each([
+    ['another commit', { headSha: 'c'.repeat(40) }],
+    ['the same commit', {}],
+  ])(
+    'changes nothing for an event of %s one second older than the last one',
+    async (_what, change) => {
+      const event = newPullRequest();
+      await caseOf(event);
+      const before = await casesOf(event);
 
-    await expect(
-      council.docket.openCase({ ...event, headSha: 'c'.repeat(40), prUpdatedAt: at(9) })
-    ).resolves.toStrictEqual(outdated);
+      await expect(
+        council.docket.openCase({ ...event, ...change, installationId: 789n, prUpdatedAt: at(9) })
+      ).resolves.toStrictEqual(outdated);
 
-    await expect(casesOf(event)).resolves.toStrictEqual(before);
-  });
+      await expect(casesOf(event)).resolves.toStrictEqual(before);
+    }
+  );
 });
 
 describe('DocketService.openCase on an event of the same second', () => {

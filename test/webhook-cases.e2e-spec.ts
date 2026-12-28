@@ -99,6 +99,7 @@ describe('an opened pull request', () => {
     const [created] = await cases();
     expect(response.status).toBe(202);
     expect(response.body).toStrictEqual({ caseId: created.id });
+    expect(created.installationId).toBe(456n);
     expect(runIds()).toStrictEqual([created.id]);
     expect(github.mainThread).toHaveLength(1);
     expect(github.mainThread[0].body).toBe(

@@ -75,6 +75,7 @@ const event = (time: string) => ({
   prTitle: 'Title',
   prBody: '',
   prUpdatedAt: new Date(time),
+  installationId: 456n,
 });
 
 const openCase = async (time: string) => {

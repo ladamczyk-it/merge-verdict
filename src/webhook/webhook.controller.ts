@@ -46,7 +46,9 @@ export class WebhookController {
     @Headers('x-github-event') event: string | undefined
   ): Promise<{ caseId: number } | { ignored: string }> {
     // GitHub signs the events of anyone who installs a public App with our secret too.
-    if ((await readInstallationId(body)) !== this.installationId) {
+    const installationId = await readInstallationId(body);
+
+    if (installationId !== this.installationId) {
       return { ignored: "the event is not from the council's installation" };
     }
 
@@ -89,6 +91,7 @@ export class WebhookController {
       prTitle,
       prBody,
       prUpdatedAt,
+      installationId: BigInt(installationId),
     });
 
     if ('caseId' in answer) {
