@@ -42,7 +42,7 @@ fi
 
 echo ""
 echo "Ready to publish ${tag}. Review the commit/tag, then run:"
-echo "  git push --follow-tags"
+echo "  git push --follow-tags --no-verify"
 echo ""
 echo "That triggers .github/workflows/release.yml to build and push:"
 echo "  ghcr.io/ladamczyk-it/pr-council:${version} (linux/amd64, linux/arm64)"
