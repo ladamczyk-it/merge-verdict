@@ -40,6 +40,10 @@ _Avoid_: Tag, signature
 One review of one commit of a pull request against one base branch, with its own number.
 _Avoid_: Review, run
 
+**Installation**:
+The council's GitHub App as installed on one organization or personal account. A case belongs to the installation whose event opened it.
+_Avoid_: Organization, tenant, account
+
 **Claim**:
 One problem the prosecutor raises, debated and decided on its own.
 _Avoid_: Issue, finding
