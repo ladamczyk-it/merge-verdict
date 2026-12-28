@@ -28,8 +28,12 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const sendRequest = (env: NodeJS.ProcessEnv) =>
-  createOctokit(env).request('GET /repos/{owner}/{repo}', { owner: 'acme', repo: 'shop' });
+const getRepo = (octokit: ReturnType<ReturnType<typeof createOctokit>['for']>) =>
+  octokit.request('GET /repos/{owner}/{repo}', { owner: 'acme', repo: 'shop' });
+
+const sendRequest = (env: NodeJS.ProcessEnv) => getRepo(createOctokit(env).for(null));
+
+const listed = (value: string) => createOctokit({ ...appEnv, GITHUB_APP_INSTALLATION_ID: value });
 
 const sentRequests = () =>
   fetchStub.mock.calls.map(([input, init]) => ({
@@ -137,5 +141,98 @@ describe('createOctokit requests', () => {
     await sendRequest(appEnv);
 
     expect(spies.flatMap((spy) => spy.mock.calls)).toStrictEqual([]);
+  });
+});
+
+// Each installation gets its own token, so a shared one would show.
+const answerWithOwnToken = (input: Parameters<typeof fetch>[0]) => {
+  const [, id] = /installations\/(\d+)\/access_tokens$/.exec(input as string) ?? [];
+
+  return Promise.resolve(
+    id
+      ? respondWith(
+          { token: `ghs_${id}`, expires_at: '2999-01-01T00:00:00Z', permissions: {} },
+          201
+        )
+      : respondWith({})
+  );
+};
+
+describe('createOctokit with several installations', () => {
+  it('asks each listed installation for its own token and sends it', async () => {
+    fetchStub.mockImplementation(answerWithOwnToken);
+    const installations = listed(' 456 , 789 ');
+
+    await getRepo(installations.for(456n));
+    await getRepo(installations.for(789n));
+
+    const requests = sentRequests();
+
+    expect(requests.map(({ url }) => url)).toStrictEqual([
+      'https://api.github.com/app/installations/456/access_tokens',
+      'https://api.github.com/repos/acme/shop',
+      'https://api.github.com/app/installations/789/access_tokens',
+      'https://api.github.com/repos/acme/shop',
+    ]);
+    expect([requests[1].authorization, requests[3].authorization]).toStrictEqual([
+      'token ghs_456',
+      'token ghs_789',
+    ]);
+  });
+
+  it('takes the first in the list, not the lowest, for a case without one', async () => {
+    await getRepo(listed('789,456').for(null));
+
+    expect(sentRequests()[0].url).toBe(
+      'https://api.github.com/app/installations/789/access_tokens'
+    );
+  });
+
+  it('counts a repeated id once', () => {
+    const installations = listed('789,456,789');
+
+    expect(installations.for(null)).toBe(installations.for(789n));
+  });
+
+  it('has each listed installation and no other', () => {
+    const installations = listed('456,789');
+
+    expect([456n, 789n, 45n].map((id) => installations.has(id))).toStrictEqual([true, true, false]);
+  });
+
+  it('refuses an id that is not listed with a plain Error', () => {
+    const installations = listed('456');
+    let thrown: unknown;
+
+    try {
+      installations.for(999n);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect((thrown as Error).constructor).toBe(Error);
+    expect((thrown as Error).message).toBe(
+      'installation 999 is not listed in GITHUB_APP_INSTALLATION_ID'
+    );
+  });
+});
+
+describe('createOctokit with a bad installation list', () => {
+  it.each([
+    '456,',
+    ',456',
+    '456,,789',
+    ' ',
+    '0',
+    '0456',
+    '-1',
+    '1.5',
+    '456;789',
+    '456,abc',
+    '9007199254740993',
+  ])('refuses %j', (value) => {
+    expect(thrownMessage({ ...appEnv, GITHUB_APP_INSTALLATION_ID: value })).toBe(
+      'GITHUB_APP_INSTALLATION_ID must be one or more comma-separated positive integers'
+    );
   });
 });

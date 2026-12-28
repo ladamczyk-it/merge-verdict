@@ -532,9 +532,9 @@ export class OrchestratorService {
     await this.github.reply(loaded, claim, 1, body);
 
     if (isDropped(claim.status)) {
-      await this.resolveThreadOf(claim);
+      await this.resolveThreadOf(claim, loaded.installationId);
     } else if (claim.isCouncilThread) {
-      await this.github.reopenThread(claim.githubThreadId!);
+      await this.github.reopenThread(claim.githubThreadId!, loaded.installationId);
     }
   }
 
@@ -556,19 +556,17 @@ export class OrchestratorService {
     await this.github.reply(loaded, claim, turn, replyText(role, answer));
 
     if (isDropped(claim.status)) {
-      await this.resolveThreadOf(claim);
+      await this.resolveThreadOf(claim, loaded.installationId);
     }
   }
 
   /** Leaves a thread that somebody else started. */
-  private async resolveThreadOf({
-    id,
-    githubThreadId,
-    isCouncilThread,
-    isThreadResolved,
-  }: Claim): Promise<void> {
+  private async resolveThreadOf(
+    { id, githubThreadId, isCouncilThread, isThreadResolved }: Claim,
+    installationId: bigint | null
+  ): Promise<void> {
     if (isCouncilThread && !isThreadResolved && githubThreadId) {
-      await this.resolveAndMark(id, githubThreadId);
+      await this.resolveAndMark(id, githubThreadId, installationId);
     }
   }
 
@@ -583,23 +581,27 @@ export class OrchestratorService {
         return false;
       }
 
-      await this.resolveAndMark(claimId, threadId);
+      await this.resolveAndMark(claimId, threadId, loaded.installationId);
     }
 
     return true;
   }
 
-  private async resolveAndMark(claimId: number, threadId: string): Promise<void> {
-    if (await this.github.resolveThread(threadId)) {
+  private async resolveAndMark(
+    claimId: number,
+    threadId: string,
+    installationId: bigint | null
+  ): Promise<void> {
+    if (await this.github.resolveThread(threadId, installationId)) {
       await this.docket.markThreadResolved(claimId);
     }
   }
 
   private async checkout(
-    { id, repo, prNumber, baseSha, headSha }: LoadedCase,
+    { id, repo, prNumber, baseSha, headSha, installationId }: LoadedCase,
     previousHeadSha?: string
   ): Promise<string> {
-    const token = await this.github.getToken();
+    const token = await this.github.getToken(installationId);
 
     return this.git.checkout({
       caseId: id,

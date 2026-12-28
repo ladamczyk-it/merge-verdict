@@ -1,8 +1,8 @@
 import { jest } from '@jest/globals';
-import { Octokit } from '@octokit/rest';
 
 import { CouncilConfig } from '#src/config/council-config.dto.js';
 import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { GitHubInstallations } from '#src/github/create-octokit.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { getApp } from './helpers/getApp.js';
@@ -52,7 +52,9 @@ describe('application', () => {
   });
 
   it('logs in to GitHub as the test App, never the one from the environment', async () => {
-    await expect(app.get(Octokit).auth({ type: 'app' })).resolves.toMatchObject({
+    await expect(
+      app.get(GitHubInstallations).for(null).auth({ type: 'app' })
+    ).resolves.toMatchObject({
       appId: '123',
     });
   });

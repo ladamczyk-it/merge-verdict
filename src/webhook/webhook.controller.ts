@@ -25,8 +25,6 @@ export class WebhookController {
 
   private readonly targetEvents: Set<string>;
 
-  private readonly installationId: number;
-
   constructor(
     private readonly docket: DocketService,
     private readonly github: GitHubService,
@@ -34,7 +32,6 @@ export class WebhookController {
   ) {
     // Read here: at module top level, .env may not be loaded yet.
     this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
-    this.installationId = Number(process.env.GITHUB_APP_INSTALLATION_ID);
   }
 
   @Post()
@@ -46,7 +43,9 @@ export class WebhookController {
     @Headers('x-github-event') event: string | undefined
   ): Promise<{ caseId: number } | { ignored: string }> {
     // GitHub signs the events of anyone who installs a public App with our secret too.
-    if ((await readInstallationId(body)) !== this.installationId) {
+    const installationId = await readInstallationId(body);
+
+    if (installationId === undefined || !this.github.isListedInstallation(installationId)) {
       return { ignored: "the event is not from the council's installation" };
     }
 
@@ -74,7 +73,10 @@ export class WebhookController {
       return { ignored: 'the pull request was opened by a bot' };
     }
 
-    if (authorLogin === null || !(await this.askForWriteAccess(repo, prNumber, authorLogin))) {
+    if (
+      authorLogin === null ||
+      !(await this.askForWriteAccess(repo, prNumber, authorLogin, installationId))
+    ) {
       return { ignored: 'the author has no write access' };
     }
 
@@ -89,6 +91,7 @@ export class WebhookController {
       prTitle,
       prBody,
       prUpdatedAt,
+      installationId,
     });
 
     if ('caseId' in answer) {
@@ -98,6 +101,7 @@ export class WebhookController {
         createdAt: answer.createdAt,
         repo,
         prNumber,
+        installationId,
       });
 
       return { caseId: answer.caseId };
@@ -111,6 +115,7 @@ export class WebhookController {
     createdAt: Date;
     repo: string;
     prNumber: number;
+    installationId: bigint;
   }): Promise<void> {
     try {
       await this.github.postOpener(councilCase, openerText(councilCase.id));
@@ -124,10 +129,11 @@ export class WebhookController {
   private async askForWriteAccess(
     repo: string,
     prNumber: number,
-    username: string
+    username: string,
+    installationId: bigint
   ): Promise<boolean> {
     try {
-      return await this.github.hasWriteAccess(repo, username);
+      return await this.github.hasWriteAccess(repo, username, installationId);
     } catch (error) {
       this.logger.warn(`${repo}#${prNumber}: ${(error as Error).message}`);
       throw new ServiceUnavailableException(

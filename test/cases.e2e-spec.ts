@@ -122,6 +122,7 @@ describe('GET /cases/:id', () => {
       lastError: null,
       lockedAt: null,
       githubReviewId: null,
+      installationId: null,
       createdAt: serialisedCreatedAt,
       updatedAt: serialisedCreatedAt,
       resolvedAt: null,
@@ -136,6 +137,7 @@ describe('GET /cases/:id of a case with GitHub ids', () => {
   it('answers them as exactly those JSON numbers', async () => {
     const { id } = await createCase({
       githubReviewId: 3000000000n,
+      installationId: 3000000002n,
       claims: { create: [{ ...claim('C1'), githubRootCommentId: 3000000001n }] },
     });
 
@@ -143,6 +145,7 @@ describe('GET /cases/:id of a case with GitHub ids', () => {
 
     expect(response.body).toMatchObject({
       githubReviewId: 3000000000,
+      installationId: 3000000002,
       claims: [{ githubRootCommentId: 3000000001 }],
     });
   });
@@ -156,6 +159,7 @@ describe('GET /cases/:id of a case without GitHub ids', () => {
 
     expect(response.body).toMatchObject({
       githubReviewId: null,
+      installationId: null,
       claims: [{ githubRootCommentId: null }],
     });
   });
@@ -300,11 +304,17 @@ describe('GET /cases item', () => {
 describe('GET /cases of a case with a GitHub review id', () => {
   it('answers it as exactly that JSON number', async () => {
     const reviewed = `${repo}-reviewed`;
-    await createCase({ repo: reviewed, githubReviewId: 3000000000n });
+    await createCase({
+      repo: reviewed,
+      githubReviewId: 3000000000n,
+      installationId: 3000000002n,
+    });
 
     const response = await list(`?repo=${reviewed}`);
 
-    expect(response.body).toMatchObject([{ githubReviewId: 3000000000 }]);
+    expect(response.body).toMatchObject([
+      { githubReviewId: 3000000000, installationId: 3000000002 },
+    ]);
   });
 });
 

@@ -69,7 +69,7 @@ const findForbidden = (html: string): string[] =>
 const codeBlocks = (html: string): string[] => html.match(/<pre\b[\s\S]*?<\/pre>/g) ?? [];
 
 describe('real GitHub', () => {
-  let octokit: ReturnType<typeof createOctokit>;
+  let octokit: ReturnType<ReturnType<typeof createOctokit>['for']>;
   let service: GitHubService;
   let councilCase: Parameters<GitHubService['openThread']>[0];
   let pull: { owner: string; repo: string; pull_number: number };
@@ -133,12 +133,20 @@ describe('real GitHub', () => {
     const { repo, prNumber } = readTarget(process.env);
     const [owner, name] = repo.split('/');
     pull = { owner, repo: name, pull_number: prNumber };
-    octokit = createOctokit(process.env);
-    service = new GitHubService(octokit);
+    const installations = createOctokit(process.env);
+    octokit = installations.for(null);
+    service = new GitHubService(installations);
 
     const { data } = await octokit.rest.pulls.get(pull);
     // The creation time goes into every marker, so no run finds the comments of another.
-    councilCase = { id: 1, createdAt: new Date(), repo, prNumber, headSha: data.head.sha };
+    councilCase = {
+      id: 1,
+      createdAt: new Date(),
+      repo,
+      prNumber,
+      headSha: data.head.sha,
+      installationId: null,
+    };
 
     const { data: files } = await octokit.rest.pulls.listFiles(pull);
     const file = files.find(({ status, patch }) => status !== 'removed' && patch);
@@ -155,7 +163,11 @@ describe('real GitHub', () => {
     const { data } = await octokit.rest.pulls.get(pull);
     const username = data.user.login;
 
-    const hasWriteAccess = await service.hasWriteAccess(councilCase.repo, username);
+    const hasWriteAccess = await service.hasWriteAccess(
+      councilCase.repo,
+      username,
+      councilCase.installationId
+    );
     print('write access', { username, hasWriteAccess });
 
     expect(hasWriteAccess).toStrictEqual(expect.any(Boolean));
@@ -248,9 +260,9 @@ describe('real GitHub', () => {
 
   it('resolves, resolves again and reopens without an error', async () => {
     const results = {
-      resolve: await service.resolveThread(first.threadId),
-      resolveAgain: await service.resolveThread(first.threadId),
-      reopen: await service.reopenThread(first.threadId),
+      resolve: await service.resolveThread(first.threadId, null),
+      resolveAgain: await service.resolveThread(first.threadId, null),
+      reopen: await service.reopenThread(first.threadId, null),
     };
     print('thread results', results);
 
@@ -309,7 +321,7 @@ describe('real GitHub', () => {
   it('reopens a thread that is already open', async () => {
     const { threadId } = await open('C3', 'A thread that nobody resolved.');
 
-    const reopened = await service.reopenThread(threadId);
+    const reopened = await service.reopenThread(threadId, null);
     print('reopen of an open thread', reopened);
 
     expect(reopened).toStrictEqual(expect.any(Boolean));

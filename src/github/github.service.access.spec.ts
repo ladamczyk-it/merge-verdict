@@ -1,12 +1,13 @@
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
+import { StenographerService } from '#src/council/stenographer.service.js';
 
 import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, councilCase, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -21,7 +22,11 @@ afterEach(() => {
   github.restore();
 });
 
-const check = () => service.hasWriteAccess('acme/shop', 'octocat');
+const check = (installationId: bigint | null = 456n) =>
+  service.hasWriteAccess('acme/shop', 'octocat', installationId);
+const listBoth = () => {
+  service = new GitHubService(createOctokit({ ...appEnv, GITHUB_APP_INSTALLATION_ID: '456,789' }));
+};
 
 describe('hasWriteAccess', () => {
   it('asks for the permission of the user in the repository', async () => {
@@ -42,6 +47,65 @@ describe('hasWriteAccess', () => {
     github.permission = permission;
 
     await expect(check()).resolves.toBe(false);
+  });
+});
+
+describe('hasWriteAccess with several installations', () => {
+  it('asks as the installation it is given', async () => {
+    listBoth();
+
+    await check(789n);
+
+    expect(github.installationsUsed()).toStrictEqual(['789']);
+  });
+
+  it('rejects an installation that is not listed, and sends nothing', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    listBoth();
+
+    const error = await check(999n).catch((thrown: unknown) => thrown);
+
+    expect(error).toStrictEqual(
+      new Error('installation 999 is not listed in GITHUB_APP_INSTALLATION_ID')
+    );
+    expect((error as Error).constructor).toBe(Error);
+    expect([...github.tokenRequests, ...github.requests]).toStrictEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
+    await expect(check(789n)).resolves.toBe(true);
+  });
+
+  it('asks as the first listed installation for null', async () => {
+    listBoth();
+
+    await check(null);
+
+    expect(github.installationsUsed()).toStrictEqual(['456']);
+  });
+
+  it('asks as 456 after 789 on one service', async () => {
+    listBoth();
+
+    await check(789n);
+    await check(456n);
+
+    expect(github.installationsUsed()).toStrictEqual(['789', '456']);
+  });
+
+  it('asks as the installation of the case for the author of a comment', async () => {
+    listBoth();
+    github.mainThread.push({
+      fullDatabaseId: '3',
+      body: 'Comment',
+      viewerDidAuthor: false,
+      author: { __typename: 'User', login: 'octocat' },
+    });
+
+    await new StenographerService(service).read({ ...councilCase, installationId: 789n });
+
+    const permissionRequest = github.requests.findIndex(({ path }) =>
+      path.endsWith('/collaborators/octocat/permission')
+    );
+    expect(github.installationsUsed()[permissionRequest]).toBe('789');
   });
 });
 
@@ -75,7 +139,7 @@ describe('hasWriteAccess without an answer', () => {
       );
       github[answers].push('unanswered');
       const rejected = jest.fn();
-      void check().catch(rejected);
+      void check(BigInt(installationId)).catch(rejected);
 
       // Signing the App's token takes real time, which the fake clock does not wait for.
       while (github[sent].length === 0) {

@@ -65,6 +65,7 @@ model Case {
   lastError      String?
   lockedAt       DateTime?
   githubReviewId BigInt? // GitHub ids no longer fit Prisma's 32-bit Int
+  installationId BigInt? // null: a case older than this column
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   resolvedAt     DateTime?

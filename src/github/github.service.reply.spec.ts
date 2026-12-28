@@ -121,6 +121,20 @@ describe('reply refused', () => {
     await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).rejects.toThrow(GitHubError);
   });
 
+  it('uses installation 789 to check for a deleted root comment after a refused reply', async () => {
+    const listed = new GitHubService(
+      createOctokit({ ...appEnv, GITHUB_APP_INSTALLATION_ID: '456,789' })
+    );
+    github.refuse(404);
+
+    await expect(
+      listed.reply({ ...councilCase, installationId: 789n }, claim, 2, 'Rebuttal.')
+    ).rejects.toThrow(GitHubError);
+
+    // The listing, the refused post and the listing again.
+    expect(github.installationsUsed()).toStrictEqual(['789', '789', '789']);
+  });
+
   it.each([
     [403, GitHubError],
     [500, RetryableError],

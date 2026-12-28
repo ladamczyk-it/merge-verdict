@@ -47,6 +47,7 @@ export const councilCase = {
   repo: 'acme/shop',
   prNumber: 7,
   headSha: 'a'.repeat(40),
+  installationId: 456n as bigint | null,
 };
 
 interface RecordedRequest {
@@ -106,6 +107,9 @@ export const fakeGitHub = () => {
   /** Given to the next permission requests, in order, in place of `permission`. */
   const permissionAnswers: FakeAnswer[] = [];
   let tokenCount = 0;
+  const tokenInstallations = new Map<string, string>();
+  const authorizations = new WeakMap<RecordedRequest, string>();
+  const installationOf = (token: string): string | undefined => tokenInstallations.get(token);
   const github = {
     graphqlAnswers,
     mutationAnswers,
@@ -129,6 +133,13 @@ export const fakeGitHub = () => {
     /** Every request but those for a token, which are in `tokenRequests`. */
     requests,
     tokenRequests,
+    /** The installation a `ghs_<n>` token was made for. */
+    installationOf,
+    /** The installation each of `requests` was sent as. */
+    installationsUsed: () =>
+      requests.map((request) =>
+        installationOf(authorizations.get(request)?.replace('token ', '') ?? '')
+      ),
     postAnswers,
     nextCommentId: 1000n,
     posts: () => requests.filter(({ path }) => path !== '/graphql'),
@@ -255,15 +266,15 @@ export const fakeGitHub = () => {
   };
 
   // Each request gets a new token: `ghs_1`, `ghs_2` and so on.
-  const installationToken = (): Response =>
-    json(
-      JSON.stringify({
-        token: `ghs_${++tokenCount}`,
-        expires_at: '2999-01-01T00:00:00Z',
-        permissions: {},
-      }),
+  const installationToken = (path: string): Response => {
+    const token = `ghs_${++tokenCount}`;
+    tokenInstallations.set(token, path.split('/').at(-2) ?? '');
+
+    return json(
+      JSON.stringify({ token, expires_at: '2999-01-01T00:00:00Z', permissions: {} }),
       201
     );
+  };
 
   const answer = ({ method, path, body }: RecordedRequest): FakeAnswer => {
     if (method === 'POST' && path === '/graphql') {
@@ -271,7 +282,7 @@ export const fakeGitHub = () => {
     }
 
     if (method === 'POST' && isTokenPath(path)) {
-      return tokenAnswers.shift() ?? installationToken();
+      return tokenAnswers.shift() ?? installationToken(path);
     }
 
     if (method === 'POST' && /\/pulls\/\d+\/comments$/.test(path)) {
@@ -318,6 +329,8 @@ export const fakeGitHub = () => {
       body: init?.body ? JSON.parse(init.body as string) : undefined,
     };
     (isTokenPath(request.path) ? tokenRequests : requests).push(request);
+    const { authorization } = (init?.headers ?? {}) as Record<string, string>;
+    authorizations.set(request, authorization);
 
     const response = answer(request);
 

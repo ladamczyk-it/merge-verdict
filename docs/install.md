@@ -28,6 +28,15 @@ PR Council authenticates strictly as a GitHub App so it posts as `<app-name>[bot
 8. Note the **App ID**.
 9. Install the app on the repositories you want reviewed (**Install App**). Copy the **Installation ID** from the end of the installation settings URL (digits only).
 
+   To serve another organization with the same server:
+
+   1. Make the App public (in the App settings, **Advanced → Make public**). A private App can be installed only on its owner's account.
+   2. Have an owner of the organization install it.
+   3. Add the new Installation ID to `GITHUB_APP_INSTALLATION_ID`, **after** the current one, separated by a comma. Keep the oldest first.
+   4. Recreate the container: `docker compose up -d --force-recreate`.
+
+   Reinstalling the App gives a new Installation ID, so update the list after a reinstall.
+
 > [!TIP]
 > On every reviewed repository, enable **Dismiss stale pull request approvals when new commits are pushed** under branch protection rules. PR Council does not manually withdraw an earlier approval when new commits arrive.
 
@@ -48,6 +57,7 @@ COUNCIL_CONFIG_PATH=./council.config.yaml
 
 GITHUB_WEBHOOK_SECRET=your_webhook_secret
 GITHUB_APP_ID=123456
+# One id, or several separated by commas; keep the oldest first
 GITHUB_APP_INSTALLATION_ID=78901234
 # Keep the entire PEM on one line using literal \n for line breaks:
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n"
@@ -217,15 +227,15 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
 
 ## Troubleshooting
 
-| Symptom                                    | Cause & Fix                                                                                                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                       |
-| Webhook returns `{"ignored": ...}`         | Check installation ID matches `GITHUB_APP_INSTALLATION_ID`, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, author is not a bot and has write access. |
-| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`.                        |
-| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm pr-council claude auth login` and restart.                                                                               |
-| `agy` fails with auth error                | Run `docker compose run --rm pr-council agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                            |
-| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `council.config.yaml`.                                                |
-| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                              |
+| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                               |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                 |
+| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, author is not a bot and has write access.                                                                                                |
+| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list. |
+| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm pr-council claude auth login` and restart.                                                                                                                                                                                         |
+| `agy` fails with auth error                | Run `docker compose run --rm pr-council agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                      |
+| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `council.config.yaml`.                                                                                                                                                          |
+| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                        |
 
 ## Local development (without Docker)
 

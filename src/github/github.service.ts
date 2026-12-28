@@ -4,14 +4,22 @@ import { Octokit } from '@octokit/rest';
 import { RetryableError } from '#src/common/retryable-error.js';
 
 import { buildBody, roleLabels } from './comment-body.js';
+import { GitHubInstallations } from './create-octokit.js';
 import { GitHubError, toCouncilError } from './github-error.js';
 import {
   commentThreadsQuery,
   mainThreadQuery,
   moreThreadCommentsQuery,
-  pageFields,
   submittedReviewsQuery,
 } from './pull-request-comments.js';
+import {
+  commentsQuery,
+  dismissableReviewsQuery,
+  dismissMutation,
+  pullRequestStateQuery,
+  reviewsQuery,
+  threadsQuery,
+} from './github-queries.js';
 
 import type {
   CommentThread,
@@ -22,7 +30,11 @@ import type {
 } from './pull-request-comments.js';
 import type { Case, Claim } from '#generated/prisma/client.js';
 
-type CouncilCase = Pick<Case, 'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha'>;
+type CouncilCase = Pick<
+  Case,
+  'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha' | 'installationId'
+>;
+export type PullRequestRef = Pick<CouncilCase, 'repo' | 'prNumber' | 'installationId'>;
 type Anchor =
   | { type: 'line'; path: string; startLine: number; endLine: number }
   | { type: 'file'; path: string };
@@ -61,55 +73,6 @@ interface ListedThread {
   id: string;
   comments: Page<AuthoredBody>;
 }
-
-const authoredBodyFields = `${pageFields}
-  nodes { fullDatabaseId body viewerDidAuthor }`;
-
-const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $cursor) {
-        ${pageFields}
-        nodes { id comments(first: 100) { ${authoredBodyFields} } }
-      }
-    }
-  }
-}`;
-
-const commentsQuery = `query ($threadId: ID!, $cursor: String) {
-  node(id: $threadId) {
-    ... on PullRequestReviewThread { comments(first: 100, after: $cursor) { ${authoredBodyFields} } }
-  }
-}`;
-
-const reviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      viewerDidAuthor
-      reviews(first: 100, after: $cursor) { ${authoredBodyFields} }
-    }
-  }
-}`;
-
-const dismissableReviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviews(first: 100, after: $cursor) { ${pageFields} nodes { id viewerDidAuthor state } }
-    }
-  }
-}`;
-
-const pullRequestStateQuery = `query ($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { isDraft headRefOid updatedAt }
-  }
-}`;
-
-const dismissMutation = `mutation ($reviewId: ID!, $message: String!) {
-  dismissPullRequestReview(input: { pullRequestReviewId: $reviewId, message: $message }) {
-    pullRequestReview { id }
-  }
-}`;
 
 type DismissableReview = Pick<SubmittedReview, 'state'> & { id: string; viewerDidAuthor: boolean };
 
@@ -162,17 +125,23 @@ interface OpenedThread {
 export class GitHubService {
   private readonly logger = new Logger(GitHubService.name);
 
-  constructor(private readonly octokit: Octokit) {}
+  constructor(private readonly installations: GitHubInstallations) {}
+
+  isListedInstallation(installationId: bigint): boolean {
+    return this.installations.has(installationId);
+  }
 
   async openThread(
     councilCase: CouncilCase,
     claim: ThreadClaim,
     anchor: Anchor
   ): Promise<OpenedThread> {
+    const octokit = this.installations.for(councilCase.installationId);
     const marker = markerFor(councilCase, claim.code, 1);
     const title = `**${claim.code} (${claim.severity}): ${claim.title.replace(/\s+/g, ' ')}**`;
     const post = (at: Anchor) =>
       this.postComment(
+        octokit,
         councilCase,
         at,
         buildBody(
@@ -181,7 +150,7 @@ export class GitHubService {
         )
       );
 
-    const existing = await this.findMarked(councilCase, marker);
+    const existing = await this.findMarked(octokit, councilCase, marker);
 
     if (existing) {
       return existing;
@@ -200,7 +169,7 @@ export class GitHubService {
       await post({ type: 'file', path: anchor.path });
     }
 
-    const posted = await this.findMarked(councilCase, marker);
+    const posted = await this.findMarked(octokit, councilCase, marker);
 
     if (!posted) {
       throw new RetryableError('the new review comment is not listed yet');
@@ -215,13 +184,15 @@ export class GitHubService {
     turn: number,
     body: string
   ): Promise<void> {
+    const octokit = this.installations.for(councilCase.installationId);
+
     if (claim.githubRootCommentId === null || claim.githubThreadId === null) {
       throw new Error(`claim ${claim.code} has no review thread`);
     }
 
     const marker = markerFor(councilCase, claim.code, turn);
 
-    const thread = await this.threadWithRoot(councilCase, claim);
+    const thread = await this.threadWithRoot(octokit, councilCase, claim);
 
     if (!thread) {
       this.warnDeleted(claim.code);
@@ -235,7 +206,7 @@ export class GitHubService {
     let id: number | undefined;
 
     try {
-      const { data } = await this.octokit.rest.pulls.createReplyForReviewComment({
+      const { data } = await octokit.rest.pulls.createReplyForReviewComment({
         ...pullRequestParameters(councilCase),
         comment_id: Number(claim.githubRootCommentId),
         body: buildBody(body, marker),
@@ -245,7 +216,7 @@ export class GitHubService {
       const failure = toCouncilError('post reply', error);
       const isMissing = failure instanceof GitHubError && failure.reason === 'missing';
 
-      if (!isMissing || (await this.threadWithRoot(councilCase, claim))) {
+      if (!isMissing || (await this.threadWithRoot(octokit, councilCase, claim))) {
         throw failure;
       }
 
@@ -264,9 +235,10 @@ export class GitHubService {
     body: string,
     purpose: ReviewPurpose = 'final'
   ): Promise<bigint> {
+    const octokit = this.installations.for(councilCase.installationId);
     const marker = reviewMarkerFor(councilCase, purpose);
 
-    const before = await this.readReviewState(councilCase, marker);
+    const before = await this.readReviewState(octokit, councilCase, marker);
 
     if (before.markedReviewId !== undefined) {
       return before.markedReviewId;
@@ -275,7 +247,7 @@ export class GitHubService {
     let id: number | undefined;
 
     try {
-      const { data } = await this.octokit.rest.pulls.createReview({
+      const { data } = await octokit.rest.pulls.createReview({
         ...pullRequestParameters(councilCase),
         commit_id: councilCase.headSha,
         // GitHub refuses the other two from the pull request's author.
@@ -292,7 +264,7 @@ export class GitHubService {
     }
 
     // The listing gives the exact id: a JSON number rounds a large one.
-    const { markedReviewId } = await this.readReviewState(councilCase, marker);
+    const { markedReviewId } = await this.readReviewState(octokit, councilCase, marker);
 
     if (markedReviewId === undefined) {
       throw new RetryableError('the new review is not listed yet');
@@ -302,14 +274,15 @@ export class GitHubService {
   }
 
   async postOpener(
-    councilCase: Pick<CouncilCase, 'id' | 'createdAt' | 'repo' | 'prNumber'>,
+    councilCase: Pick<CouncilCase, 'id' | 'createdAt' | 'repo' | 'prNumber' | 'installationId'>,
     body: string
   ): Promise<void> {
+    const octokit = this.installations.for(councilCase.installationId);
     const marker = reviewMarkerFor(councilCase, 'opener');
     const { owner, repo, pull_number: issue_number } = pullRequestParameters(councilCase);
 
     try {
-      await this.octokit.rest.issues.createComment({
+      await octokit.rest.issues.createComment({
         owner,
         repo,
         issue_number,
@@ -320,16 +293,15 @@ export class GitHubService {
     }
   }
 
-  async readComments(pullRequest: {
-    repo: string;
-    prNumber: number;
-  }): Promise<PullRequestComments> {
+  async readComments(pullRequest: PullRequestRef): Promise<PullRequestComments> {
+    const octokit = this.installations.for(pullRequest.installationId);
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
     const variables = { owner, name, number };
     const listedThreads = await this.listAllPages<
       ListedCommentThread,
       PullRequestPage<'reviewThreads', ListedCommentThread>
     >(
+      octokit,
       'list comment threads',
       commentThreadsQuery,
       variables,
@@ -339,6 +311,7 @@ export class GitHubService {
 
     for (const thread of listedThreads) {
       const comments = await this.allComments(
+        octokit,
         'list more thread comments',
         moreThreadCommentsQuery,
         thread.id,
@@ -351,6 +324,7 @@ export class GitHubService {
       ListedComment,
       PullRequestPage<'comments', ListedComment>
     >(
+      octokit,
       'list main comments',
       mainThreadQuery,
       variables,
@@ -360,6 +334,7 @@ export class GitHubService {
       SubmittedReview,
       PullRequestPage<'reviews', SubmittedReview>
     >(
+      octokit,
       'list submitted reviews',
       submittedReviewsQuery,
       variables,
@@ -370,14 +345,15 @@ export class GitHubService {
   }
 
   async readPullRequestState(
-    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber'>
+    pullRequest: PullRequestRef
   ): Promise<{ isDraft: boolean; headSha: string; updatedAt: Date }> {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const octokit = this.installations.for(pullRequest.installationId);
     const data = await this.query<{
       repository?: {
         pullRequest?: { isDraft: boolean; headRefOid: string; updatedAt: string } | null;
       } | null;
-    }>('read pull request state', pullRequestStateQuery, { owner, name, number });
+    }>(octokit, 'read pull request state', pullRequestStateQuery, { owner, name, number });
     // An empty body with status 200 leaves no `data` at all.
     const state = data?.repository?.pullRequest;
 
@@ -390,12 +366,13 @@ export class GitHubService {
     return { isDraft, headSha: headRefOid, updatedAt: new Date(updatedAt) };
   }
 
-  async getToken(): Promise<string> {
+  async getToken(installationId: bigint | null): Promise<string> {
+    const octokit = this.installations.for(installationId);
     let auth: unknown;
 
     try {
       // Without `refresh`, a cached App token can be 59 of its 60 minutes old.
-      auth = await this.octokit.auth({ type: 'installation', refresh: true });
+      auth = await octokit.auth({ type: 'installation', refresh: true });
     } catch (error) {
       throw toCouncilError('get token', error);
     }
@@ -409,7 +386,12 @@ export class GitHubService {
     return token;
   }
 
-  async hasWriteAccess(repo: string, username: string): Promise<boolean> {
+  async hasWriteAccess(
+    repo: string,
+    username: string,
+    installationId: bigint | null
+  ): Promise<boolean> {
+    const octokit = this.installations.for(installationId);
     // A race, not a signal: the limit covers the token request, and `fetchWithTimeout` sets its own.
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -420,29 +402,28 @@ export class GitHubService {
     });
 
     try {
-      return await Promise.race([this.readWriteAccess(repo, username), deadline]);
+      return await Promise.race([this.readWriteAccess(octokit, repo, username), deadline]);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async resolveThread(threadId: string): Promise<boolean> {
-    return this.setResolved('resolveReviewThread', threadId);
+  async resolveThread(threadId: string, installationId: bigint | null): Promise<boolean> {
+    return this.setResolved('resolveReviewThread', threadId, installationId);
   }
 
-  async reopenThread(threadId: string): Promise<boolean> {
-    return this.setResolved('unresolveReviewThread', threadId);
+  async reopenThread(threadId: string, installationId: bigint | null): Promise<boolean> {
+    return this.setResolved('unresolveReviewThread', threadId, installationId);
   }
 
-  async dismissBlockingReviews(
-    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber'>,
-    message: string
-  ): Promise<void> {
+  async dismissBlockingReviews(pullRequest: PullRequestRef, message: string): Promise<void> {
+    const octokit = this.installations.for(pullRequest.installationId);
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
     const reviews = await this.listAllPages<
       DismissableReview,
       PullRequestPage<'reviews', DismissableReview>
     >(
+      octokit,
       'list reviews to dismiss',
       dismissableReviewsQuery,
       { owner, name, number },
@@ -454,6 +435,7 @@ export class GitHubService {
 
     for (const { id } of blocking) {
       await this.mutateUnlessRefused(
+        octokit,
         'dismissPullRequestReview',
         dismissMutation,
         { reviewId: id, message },
@@ -463,11 +445,15 @@ export class GitHubService {
     }
   }
 
-  private async readWriteAccess(repo: string, username: string): Promise<boolean> {
+  private async readWriteAccess(
+    octokit: Octokit,
+    repo: string,
+    username: string
+  ): Promise<boolean> {
     const [owner, repoName] = repo.split('/');
 
     try {
-      const { data } = await this.octokit.rest.repos.getCollaboratorPermissionLevel({
+      const { data } = await octokit.rest.repos.getCollaboratorPermissionLevel({
         owner,
         repo: repoName,
         username,
@@ -479,8 +465,13 @@ export class GitHubService {
     }
   }
 
-  private async setResolved(mutation: string, threadId: string): Promise<boolean> {
+  private async setResolved(
+    mutation: string,
+    threadId: string,
+    installationId: bigint | null
+  ): Promise<boolean> {
     return this.mutateUnlessRefused(
+      this.installations.for(installationId),
       mutation,
       `mutation ($threadId: ID!) { ${mutation}(input: { threadId: $threadId }) { thread { id } } }`,
       { threadId },
@@ -491,6 +482,7 @@ export class GitHubService {
 
   // A refusal must not stop the case, so it is a `false`, not an error.
   private async mutateUnlessRefused(
+    octokit: Octokit,
     mutation: string,
     query: string,
     variables: Record<string, string>,
@@ -499,6 +491,7 @@ export class GitHubService {
   ): Promise<boolean> {
     try {
       const data = await this.query<Record<string, Record<string, unknown> | undefined>>(
+        octokit,
         mutation,
         query,
         variables
@@ -527,20 +520,26 @@ export class GitHubService {
   }
 
   private async threadWithRoot(
+    octokit: Octokit,
     councilCase: CouncilCase,
     { githubThreadId, githubRootCommentId }: ReplyClaim
   ) {
-    const threads = await this.listThreads(councilCase);
+    const threads = await this.listThreads(octokit, councilCase);
     const thread = threads.find(({ id }) => id === githubThreadId);
 
     return thread?.comments.some(isComment(githubRootCommentId)) ? thread : undefined;
   }
 
-  private async postComment(councilCase: CouncilCase, anchor: Anchor, body: string): Promise<void> {
+  private async postComment(
+    octokit: Octokit,
+    councilCase: CouncilCase,
+    anchor: Anchor,
+    body: string
+  ): Promise<void> {
     let id: number | undefined;
 
     try {
-      const { data } = await this.octokit.rest.pulls.createReviewComment({
+      const { data } = await octokit.rest.pulls.createReviewComment({
         ...pullRequestParameters(councilCase),
         body,
         commit_id: councilCase.headSha,
@@ -559,10 +558,11 @@ export class GitHubService {
   }
 
   private async findMarked(
+    octokit: Octokit,
     councilCase: CouncilCase,
     marker: string
   ): Promise<OpenedThread | undefined> {
-    for (const { id, comments } of await this.listThreads(councilCase)) {
+    for (const { id, comments } of await this.listThreads(octokit, councilCase)) {
       const found = comments.find(isMarked(marker));
 
       if (found) {
@@ -573,7 +573,7 @@ export class GitHubService {
     return undefined;
   }
 
-  private async readReviewState(councilCase: CouncilCase, marker: string) {
+  private async readReviewState(octokit: Octokit, councilCase: CouncilCase, marker: string) {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
     let cursor: string | undefined;
     let isOwnPullRequest: boolean;
@@ -583,7 +583,7 @@ export class GitHubService {
         repository?: {
           pullRequest?: { viewerDidAuthor: boolean; reviews?: Page<AuthoredBody> };
         };
-      }>('list reviews', reviewsQuery, { owner, name, number, cursor });
+      }>(octokit, 'list reviews', reviewsQuery, { owner, name, number, cursor });
       const pullRequest = data?.repository?.pullRequest;
       const page = pullRequest?.reviews;
 
@@ -609,12 +609,12 @@ export class GitHubService {
 
   // shortcut: reads every comment of the pull request before each write, with no page limit, since a
   // missed comment is posted twice; narrow it when large pull requests use up the rate limit.
-  private async listThreads(councilCase: CouncilCase) {
+  private async listThreads(octokit: Octokit, councilCase: CouncilCase) {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(councilCase);
     const listedThreads = await this.listAllPages<
       ListedThread,
       PullRequestPage<'reviewThreads', ListedThread>
-    >('list review threads', threadsQuery, { owner, name, number }, (data) => {
+    >(octokit, 'list review threads', threadsQuery, { owner, name, number }, (data) => {
       return data?.repository?.pullRequest?.reviewThreads;
     });
     const threads: { id: string; comments: AuthoredBody[] }[] = [];
@@ -622,7 +622,13 @@ export class GitHubService {
     for (const { id, comments } of listedThreads) {
       threads.push({
         id,
-        comments: await this.allComments('list thread comments', commentsQuery, id, comments),
+        comments: await this.allComments(
+          octokit,
+          'list thread comments',
+          commentsQuery,
+          id,
+          comments
+        ),
       });
     }
 
@@ -630,12 +636,14 @@ export class GitHubService {
   }
 
   private async allComments<Node>(
+    octokit: Octokit,
     operation: string,
     query: string,
     threadId: string,
     first: Page<Node>
   ) {
     return this.listAllPages<Node, { node?: { comments?: Page<Node> } }>(
+      octokit,
       operation,
       query,
       { threadId },
@@ -645,6 +653,7 @@ export class GitHubService {
   }
 
   private async listAllPages<Node, Data>(
+    octokit: Octokit,
     operation: string,
     query: string,
     variables: Record<string, unknown>,
@@ -657,7 +666,9 @@ export class GitHubService {
 
     do {
       if (!page) {
-        page = findPage(await this.query<Data>(operation, query, { ...variables, cursor }));
+        page = findPage(
+          await this.query<Data>(octokit, operation, query, { ...variables, cursor })
+        );
 
         if (!page) {
           throw new RetryableError(`${operation} returned no page`);
@@ -673,12 +684,13 @@ export class GitHubService {
   }
 
   private async query<Data>(
+    octokit: Octokit,
     operation: string,
     query: string,
     variables: Record<string, unknown>
   ): Promise<Data> {
     try {
-      return await this.octokit.graphql<Data>(query, variables);
+      return await octokit.graphql<Data>(query, variables);
     } catch (error) {
       throw toCouncilError(operation, error);
     }

@@ -66,15 +66,15 @@ type CaseFailure =
 type PullRequestEvent = Pick<
   Case,
   'repo' | 'prNumber' | 'baseRef' | 'headRef' | 'baseSha' | 'headSha' | 'prTitle' | 'prBody'
-> & { prUpdatedAt: Date };
+> & { prUpdatedAt: Date; installationId: bigint };
 
 // The statuses of a case that a run has taken and is working on.
 const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
 
 const runningStatuses: CaseStatus[] = [...takenStatuses, 'QUEUED', 'RETRY_WAIT'];
 
-// A case in any other status is over, and only `openCase` may change it, to set `prUpdatedAt`,
-// and `retryCase`, to queue a failed one again.
+// A case in any other status is over, and only `openCase` may change it, to set `prUpdatedAt` and
+// `installationId`, and `retryCase`, to queue a failed one again.
 const runningCase = (id: number) => ({ id, status: { in: runningStatuses } });
 
 const retryableStatuses: CaseStatus[] = ['RETRY_WAIT', 'FAILED_PERMANENT'];
@@ -181,7 +181,7 @@ export class DocketService {
   async openCase(
     pullRequest: PullRequestEvent
   ): Promise<{ caseId: number; createdAt: Date } | { ignored: string }> {
-    const { repo, prNumber, headSha, baseRef, prUpdatedAt } = pullRequest;
+    const { repo, prNumber, headSha, baseRef, prUpdatedAt, installationId } = pullRequest;
 
     // The adapter has one connection: a query outside `tx` would join this transaction.
     return this.prisma.$transaction(async (tx) => {
@@ -207,7 +207,8 @@ export class DocketService {
 
       if (match) {
         // So that a late event from before this one cannot supersede the case.
-        await tx.case.update({ where: { id: match.id }, data: { prUpdatedAt } });
+        // A reinstalled App has a new id, and the old one can no longer log in.
+        await tx.case.update({ where: { id: match.id }, data: { prUpdatedAt, installationId } });
 
         return { ignored: 'this commit already has a case' };
       }

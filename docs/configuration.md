@@ -13,9 +13,17 @@ Configured in `.env` (loaded at startup):
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
 | `GITHUB_APP_ID`              | Yes      | —                                                     | GitHub App ID.                                                                                                           |
 | `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                       |
-| `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric installation ID for the single target App installation.                                                          |
+| `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric App installation ID, or a comma-separated list of them. See [Installation IDs](#installation-ids).               |
 | `TARGET_EVENTS`              | No       | `opened,synchronize,reopened,ready_for_review,edited` | Comma-separated subset of those five `pull_request` actions. `edited` triggers a case only when the base branch changes. |
 | `CLAUDE_CODE_OAUTH_TOKEN`    | No       | —                                                     | Optional long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.     |
+
+### Installation IDs
+
+- `GITHUB_APP_INSTALLATION_ID` takes one ID or a comma-separated list.
+- Events from any other installation are ignored.
+- A change takes effect only after `docker compose up -d --force-recreate`.
+- Cases without a stored installation ID use the first one in the list.
+- Cases of an ID removed from the list fail for good.
 
 ## `council.config.yaml`
 

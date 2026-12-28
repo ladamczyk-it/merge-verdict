@@ -46,7 +46,7 @@ describe('readPullRequestState', () => {
 
 describe('the request of readPullRequestState', () => {
   it('asks once, for the pull request it was given', async () => {
-    await service.readPullRequestState({ repo: 'acme/shop', prNumber: 7 });
+    await service.readPullRequestState({ repo: 'acme/shop', prNumber: 7, installationId: 456n });
 
     expect(github.requests).toStrictEqual([
       {
