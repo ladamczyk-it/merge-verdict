@@ -139,7 +139,14 @@ describe('real GitHub', () => {
 
     const { data } = await octokit.rest.pulls.get(pull);
     // The creation time goes into every marker, so no run finds the comments of another.
-    councilCase = { id: 1, createdAt: new Date(), repo, prNumber, headSha: data.head.sha };
+    councilCase = {
+      id: 1,
+      createdAt: new Date(),
+      repo,
+      prNumber,
+      headSha: data.head.sha,
+      installationId: null,
+    };
 
     const { data: files } = await octokit.rest.pulls.listFiles(pull);
     const file = files.find(({ status, patch }) => status !== 'removed' && patch);

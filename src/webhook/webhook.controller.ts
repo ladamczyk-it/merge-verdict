@@ -101,6 +101,7 @@ export class WebhookController {
         createdAt: answer.createdAt,
         repo,
         prNumber,
+        installationId: BigInt(installationId),
       });
 
       return { caseId: answer.caseId };
@@ -114,6 +115,7 @@ export class WebhookController {
     createdAt: Date;
     repo: string;
     prNumber: number;
+    installationId: bigint;
   }): Promise<void> {
     try {
       await this.github.postOpener(councilCase, openerText(councilCase.id));
