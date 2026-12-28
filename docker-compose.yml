@@ -1,6 +1,6 @@
 services:
   pr-council:
-    image: ghcr.io/ladamczyk-it/pr-council:${PR_COUNCIL_VERSION:-0.1.1}
+    image: ghcr.io/ladamczyk-it/pr-council:${PR_COUNCIL_VERSION:-0.2.0}
     build: .
     restart: unless-stopped
     init: true
