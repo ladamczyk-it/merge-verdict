@@ -1,3 +1,5 @@
+import { StenographerService } from '#src/council/stenographer.service.js';
+
 import { createOctokit } from './create-octokit.js';
 import { GitHubService } from './github.service.js';
 
@@ -27,6 +29,15 @@ const anchor = { type: 'line' as const, path: 'src/a.ts', startLine: 3, endLine:
 const repliedClaim = { code: 'C1', githubRootCommentId: 500n, githubThreadId: 'thread-500' };
 const rootComment = { fullDatabaseId: '500', body: 'The claim.', viewerDidAuthor: true };
 
+// One comment more than a page, so that a second page is asked for.
+const longThread = () => ({
+  id: 'thread-500',
+  comments: Array.from({ length: 101 }, (_, index) => ({
+    ...rootComment,
+    fullDatabaseId: String(500 + index),
+  })),
+});
+
 const methods: [string, (forCase: typeof councilCase) => Promise<unknown>][] = [
   ['openThread', (forCase) => service.openThread(forCase, claim, anchor)],
   [
@@ -53,6 +64,15 @@ const methods: [string, (forCase: typeof councilCase) => Promise<unknown>][] = [
       return service.dismissBlockingReviews(forCase, 'Superseded by Case 13');
     },
   ],
+  [
+    'readComments',
+    (forCase) => {
+      github.threads.push(longThread());
+
+      return service.readComments(forCase);
+    },
+  ],
+  ['readPullRequestState', (forCase) => service.readPullRequestState(forCase)],
 ];
 
 // Also proves there was at least one request: an empty list is not `[id]`.
@@ -96,15 +116,25 @@ describe('every request of a longer exchange', () => {
   const forCase = { ...councilCase, installationId: 789n };
 
   it('uses installation 789 for the second page of thread comments', async () => {
-    github.threads.push({
-      id: 'thread-500',
-      comments: Array.from({ length: 101 }, (_, index) => ({
-        ...rootComment,
-        fullDatabaseId: String(500 + index),
-      })),
-    });
+    github.threads.push(longThread());
 
     await service.openThread(forCase, claim, anchor);
+
+    expect(github.requests).toContainEqual(
+      expect.objectContaining({
+        body: expect.objectContaining({ variables: { threadId: 'thread-500', cursor: '100' } }),
+      })
+    );
+    expect(installationsSince(0)).toStrictEqual(['789']);
+  });
+
+  it.each([
+    ['readComments', () => service.readComments(forCase)],
+    ['the stenographer', () => new StenographerService(service).read(forCase)],
+  ])('uses installation 789 for the second comment page read by %s', async (_, read) => {
+    github.threads.push(longThread());
+
+    await read();
 
     expect(github.requests).toContainEqual(
       expect.objectContaining({

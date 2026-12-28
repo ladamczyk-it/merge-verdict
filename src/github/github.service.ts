@@ -27,6 +27,7 @@ type CouncilCase = Pick<
   Case,
   'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha' | 'installationId'
 >;
+type PullRequestRef = Pick<CouncilCase, 'repo' | 'prNumber' | 'installationId'>;
 type Anchor =
   | { type: 'line'; path: string; startLine: number; endLine: number }
   | { type: 'file'; path: string };
@@ -334,17 +335,15 @@ export class GitHubService {
     }
   }
 
-  async readComments(pullRequest: {
-    repo: string;
-    prNumber: number;
-  }): Promise<PullRequestComments> {
+  async readComments(pullRequest: PullRequestRef): Promise<PullRequestComments> {
+    const octokit = this.installations.for(pullRequest.installationId);
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
     const variables = { owner, name, number };
     const listedThreads = await this.listAllPages<
       ListedCommentThread,
       PullRequestPage<'reviewThreads', ListedCommentThread>
     >(
-      this.octokit,
+      octokit,
       'list comment threads',
       commentThreadsQuery,
       variables,
@@ -354,7 +353,7 @@ export class GitHubService {
 
     for (const thread of listedThreads) {
       const comments = await this.allComments(
-        this.octokit,
+        octokit,
         'list more thread comments',
         moreThreadCommentsQuery,
         thread.id,
@@ -367,7 +366,7 @@ export class GitHubService {
       ListedComment,
       PullRequestPage<'comments', ListedComment>
     >(
-      this.octokit,
+      octokit,
       'list main comments',
       mainThreadQuery,
       variables,
@@ -377,7 +376,7 @@ export class GitHubService {
       SubmittedReview,
       PullRequestPage<'reviews', SubmittedReview>
     >(
-      this.octokit,
+      octokit,
       'list submitted reviews',
       submittedReviewsQuery,
       variables,
@@ -388,14 +387,15 @@ export class GitHubService {
   }
 
   async readPullRequestState(
-    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber'>
+    pullRequest: PullRequestRef
   ): Promise<{ isDraft: boolean; headSha: string; updatedAt: Date }> {
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
+    const octokit = this.installations.for(pullRequest.installationId);
     const data = await this.query<{
       repository?: {
         pullRequest?: { isDraft: boolean; headRefOid: string; updatedAt: string } | null;
       } | null;
-    }>(this.octokit, 'read pull request state', pullRequestStateQuery, { owner, name, number });
+    }>(octokit, 'read pull request state', pullRequestStateQuery, { owner, name, number });
     // An empty body with status 200 leaves no `data` at all.
     const state = data?.repository?.pullRequest;
 
@@ -453,10 +453,7 @@ export class GitHubService {
     return this.setResolved('unresolveReviewThread', threadId, installationId);
   }
 
-  async dismissBlockingReviews(
-    pullRequest: Pick<CouncilCase, 'repo' | 'prNumber' | 'installationId'>,
-    message: string
-  ): Promise<void> {
+  async dismissBlockingReviews(pullRequest: PullRequestRef, message: string): Promise<void> {
     const octokit = this.installations.for(pullRequest.installationId);
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);
     const reviews = await this.listAllPages<

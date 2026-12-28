@@ -138,7 +138,11 @@ export class StenographerService {
 
   constructor(private readonly github: GitHubService) {}
 
-  async read(pullRequest: { repo: string; prNumber: number }): Promise<PullRequestRecords> {
+  async read(pullRequest: {
+    repo: string;
+    prNumber: number;
+    installationId: bigint | null;
+  }): Promise<PullRequestRecords> {
     const { threads, mainThread, reviews } = await this.github.readComments(pullRequest);
     const hasAccess = this.accessCheck(pullRequest.repo);
     let leftOut = 0;
