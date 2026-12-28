@@ -25,8 +25,6 @@ export class WebhookController {
 
   private readonly targetEvents: Set<string>;
 
-  private readonly installationId: number;
-
   constructor(
     private readonly docket: DocketService,
     private readonly github: GitHubService,
@@ -34,7 +32,6 @@ export class WebhookController {
   ) {
     // Read here: at module top level, .env may not be loaded yet.
     this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
-    this.installationId = Number(process.env.GITHUB_APP_INSTALLATION_ID);
   }
 
   @Post()
@@ -48,7 +45,7 @@ export class WebhookController {
     // GitHub signs the events of anyone who installs a public App with our secret too.
     const installationId = await readInstallationId(body);
 
-    if (installationId !== this.installationId) {
+    if (installationId === undefined || !this.github.isListedInstallation(BigInt(installationId))) {
       return { ignored: "the event is not from the council's installation" };
     }
 

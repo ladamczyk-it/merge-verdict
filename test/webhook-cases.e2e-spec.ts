@@ -223,6 +223,59 @@ describe('with TARGET_EVENTS=opened', () => {
   });
 });
 
+describe('with two listed installations', () => {
+  let installations: { restore: () => void };
+
+  // Before the app is created: getApp copies appEnv over process.env.
+  beforeAll(() => {
+    installations = jest.replaceProperty(appEnv, 'GITHUB_APP_INSTALLATION_ID', '456,789');
+  });
+
+  afterAll(() => {
+    installations.restore();
+  });
+
+  const eventOf = (installationId: number, pullRequest: object = {}) => ({
+    ...event({ pullRequest }),
+    installation: { id: installationId },
+  });
+
+  // One app for all three events: afterEach restores the list, so a second test would not see it.
+  it('opens a case for each listed one, and ignores another before any request', async () => {
+    const refused = await deliver(eventOf(999));
+    await settle();
+
+    expect(refused.status).toBe(202);
+    expect(refused.body).toStrictEqual({
+      ignored: "the event is not from the council's installation",
+    });
+    await expect(cases()).resolves.toStrictEqual([]);
+    expect(github.requests).toStrictEqual([]);
+    expect(github.tokenRequests).toStrictEqual([]);
+
+    const first = await deliver(eventOf(789));
+    await settle();
+
+    const [ofFirst] = await cases();
+    expect(first.body).toStrictEqual({ caseId: ofFirst.id });
+    expect(ofFirst.installationId).toBe(789n);
+    expect(github.requests.map(({ path }) => path)).toStrictEqual([
+      `/repos/${repo}/collaborators/octocat/permission`,
+      `/repos/${repo}/issues/7/comments`,
+    ]);
+    expect(github.installationsUsed()).toStrictEqual(['789', '789']);
+    const start = github.requests.length;
+
+    const second = await deliver(eventOf(456, { number: 8 }));
+    await settle();
+
+    const [, ofSecond] = await cases();
+    expect(second.body).toStrictEqual({ caseId: ofSecond.id });
+    expect(ofSecond.installationId).toBe(456n);
+    expect(github.installationsUsed().slice(start)).toStrictEqual(['456', '456']);
+  });
+});
+
 describe('a delivery that is not news', () => {
   it('answers the same delivery twice with: already has a case', async () => {
     await deliver(event());

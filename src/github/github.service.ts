@@ -169,6 +169,10 @@ export class GitHubService {
 
   constructor(private readonly installations: GitHubInstallations) {}
 
+  isListedInstallation(installationId: bigint): boolean {
+    return this.installations.has(installationId);
+  }
+
   async openThread(
     councilCase: CouncilCase,
     claim: ThreadClaim,
