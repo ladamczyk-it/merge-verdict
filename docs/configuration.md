@@ -15,6 +15,7 @@ Configured in `.env` (loaded at startup):
 | `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                       |
 | `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric installation ID for the single target App installation.                                                          |
 | `TARGET_EVENTS`              | No       | `opened,synchronize,reopened,ready_for_review,edited` | Comma-separated subset of those five `pull_request` actions. `edited` triggers a case only when the base branch changes. |
+| `CLAUDE_CODE_OAUTH_TOKEN`    | No       | —                                                     | Optional long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.     |
 
 ## `council.config.yaml`
 
@@ -86,13 +87,13 @@ docker compose up -d --force-recreate
 
 ## HTTP endpoints
 
-| Method & Path           | Access                | Description                                                                                                                                                                                        |
-| ----------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /webhooks/github` | Public (HMAC-signed)  | Receives `pull_request` events (`application/json`). Answers `202` with `{ caseId }` or `{ ignored }`, `401` on invalid signature, `400` on malformed payload, `503` if GitHub access check fails. |
-| `GET /cases`            | Localhost `Host` only | Lists cases newest first. Query params: `repo=owner/name`, `status=<CaseStatus>`, `limit` (default `50`, max `100`), `before=<caseId>`.                                                            |
-| `GET /cases/:id`        | Localhost `Host` only | Full case details, including `claims` and `events`. `404` if unknown.                                                                                                                              |
-| `POST /cases/:id/retry` | Localhost `Host` only | Re-queues a `RETRY_WAIT` or `FAILED_PERMANENT` case (`202` with `{ caseId }`). Answers `409` if not retryable, not the newest case of its PR, or changed concurrently.                             |
-| `GET /health`           | Unauthenticated       | Checks SQLite (`SELECT 1`, 5 s timeout) and runs `<cli> --version` for each configured engine (cached 60 s). Returns `200` if all `ok`, `503` otherwise. Set monitor timeout above 6 s.            |
+| Method & Path           | Access                | Description                                                                                                                                                                                                                                                                          |
+| ----------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /webhooks/github` | Public (HMAC-signed)  | Receives `pull_request` events (`application/json`). Answers `202` with `{ caseId }` or `{ ignored }`, `401` on invalid signature, `400` on malformed payload, `503` if GitHub access check fails.                                                                                   |
+| `GET /cases`            | Localhost `Host` only | Lists cases newest first. Query params: `repo=owner/name`, `status=<CaseStatus>`, `limit` (default `50`, max `100`), `before=<caseId>`.                                                                                                                                              |
+| `GET /cases/:id`        | Localhost `Host` only | Full case details, including `claims` and `events`. `404` if unknown.                                                                                                                                                                                                                |
+| `POST /cases/:id/retry` | Localhost `Host` only | Re-queues a `RETRY_WAIT` or `FAILED_PERMANENT` case (`202` with `{ caseId }`). Answers `409` if not retryable, not the newest case of its PR, or changed concurrently.                                                                                                               |
+| `GET /health`           | Unauthenticated       | Checks SQLite (`SELECT 1`, 5 s timeout), `<cli> --version` for each configured engine (cached 60 s), and `auth` metadata (`claude`: `status`/`expiresAt`/`daysLeft`, `agy`: `status`). Returns `200` on `ok`/`expiring_soon` and `503` on failed checks or `missing`/`expired` auth. |
 
 > [!CAUTION]
 > The `/cases` routes have **no authentication**. `LocalHostGuard` rejects requests whose `Host` header is not `localhost`, `127.0.0.1`, or `[::1]` (403) to block DNS rebinding, but it is **not** a login. Expose only `/webhooks/github` to the internet. Note also that a web page open in a browser on the same machine can still send a `POST /cases/:id/retry` request.

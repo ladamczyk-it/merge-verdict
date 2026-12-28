@@ -92,7 +92,7 @@ const runIds = () => run.mock.calls.map(([id]) => id);
 const settle = () => sleep(300);
 
 describe('an opened pull request', () => {
-  it('is answered with the id of a new case, which is run once', async () => {
+  it('is answered with the id of a new case, posts an opener comment, and is run once', async () => {
     const response = await deliver(event());
     await settle();
 
@@ -100,6 +100,25 @@ describe('an opened pull request', () => {
     expect(response.status).toBe(202);
     expect(response.body).toStrictEqual({ caseId: created.id });
     expect(runIds()).toStrictEqual([created.id]);
+    expect(github.mainThread).toHaveLength(1);
+    expect(github.mainThread[0].body).toBe(
+      `Case ${created.id} has been registered. The council will begin the hearing shortly.\n\n<!-- pr-council:case=${created.id}-${created.createdAt.getTime()}:opener -->`
+    );
+  });
+
+  it('still accepts and runs the case when posting the opener comment fails', async () => {
+    github.refuse(500);
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    const response = await deliver(event());
+    await settle();
+
+    const [created] = await cases();
+    expect(response.status).toBe(202);
+    expect(response.body).toStrictEqual({ caseId: created.id });
+    expect(runIds()).toStrictEqual([created.id]);
+    expect(github.mainThread).toStrictEqual([]);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining(`case ${created.id}`));
   });
 });
 

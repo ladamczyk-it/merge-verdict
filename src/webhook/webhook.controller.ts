@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { openerText } from '#src/council/comments.js';
 import { DocketService } from '#src/council/docket.service.js';
 import { GitHubService } from '#src/github/github.service.js';
 import { CouncilQueue } from '#src/queue/council-queue.js';
@@ -92,9 +93,32 @@ export class WebhookController {
 
     if ('caseId' in answer) {
       this.queue.enqueue(answer.caseId);
+      await this.postSessionOpener({
+        id: answer.caseId,
+        createdAt: answer.createdAt,
+        repo,
+        prNumber,
+      });
+
+      return { caseId: answer.caseId };
     }
 
     return answer;
+  }
+
+  private async postSessionOpener(councilCase: {
+    id: number;
+    createdAt: Date;
+    repo: string;
+    prNumber: number;
+  }): Promise<void> {
+    try {
+      await this.github.postOpener(councilCase, openerText(councilCase.id));
+    } catch (error) {
+      this.logger.warn(
+        `${councilCase.repo}#${councilCase.prNumber}: failed to post opener for case ${councilCase.id}: ${(error as Error).message}`
+      );
+    }
   }
 
   private async askForWriteAccess(

@@ -41,12 +41,16 @@ const startCli = (
   { binary, args }: Pick<Command, 'binary' | 'args'>,
   workingDirectory: string
 ): ChildProcessWithoutNullStreams => {
-  const { PATH, HOME, LANG } = process.env;
+  const { PATH, HOME, LANG, CLAUDE_CODE_OAUTH_TOKEN } = process.env;
+  const env: NodeJS.ProcessEnv =
+    binary === 'claude' && CLAUDE_CODE_OAUTH_TOKEN?.trim()
+      ? { PATH, HOME, LANG, CLAUDE_CODE_OAUTH_TOKEN }
+      : { PATH, HOME, LANG };
 
   try {
     return spawn(binary, args, {
       cwd: workingDirectory,
-      env: { PATH, HOME, LANG },
+      env,
       // The CLI leads its own process group, so a signal reaches its children too.
       detached: true,
     });

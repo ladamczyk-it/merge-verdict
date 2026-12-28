@@ -92,6 +92,7 @@ describe('runCli', () => {
   });
 
   it('hides every variable but PATH, HOME and LANG from the CLI', async () => {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     Object.assign(process.env, {
       HOME: '/home/council',
       LANG: 'C.UTF-8',
@@ -399,4 +400,70 @@ describe('checkCliStarts', () => {
 
     await expect(check({ stdout: output, stderr: output })).resolves.toBeUndefined();
   }, 10_000);
+});
+
+describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    rmSync(cli.directory, { recursive: true, force: true });
+  });
+
+  it('passes CLAUDE_CODE_OAUTH_TOKEN only to claude when non-empty', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+      GITHUB_TOKEN: 'secret',
+    });
+
+    await run();
+    const claudeEnv = cli.readRecording().env;
+    delete claudeEnv.__CF_USER_TEXT_ENCODING;
+
+    expect(claudeEnv).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+    });
+
+    const agyCli = fakeCli('agy', {});
+    process.env.PATH = `${agyCli.directory}${delimiter}${originalEnv.PATH}`;
+    try {
+      await runCli({ binary: 'agy', args: [], input: '', timeoutInSeconds: 30 });
+      const agyEnv = agyCli.readRecording().env;
+      delete agyEnv.__CF_USER_TEXT_ENCODING;
+
+      expect(agyEnv).toStrictEqual({
+        PATH: process.env.PATH,
+        HOME: '/home/council',
+        LANG: 'C.UTF-8',
+      });
+    } finally {
+      rmSync(agyCli.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('hides blank CLAUDE_CODE_OAUTH_TOKEN from claude', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+      CLAUDE_CODE_OAUTH_TOKEN: '   ',
+    });
+
+    await run();
+
+    const { env } = cli.readRecording();
+    delete env.__CF_USER_TEXT_ENCODING;
+
+    expect(env).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/council',
+      LANG: 'C.UTF-8',
+    });
+  });
 });

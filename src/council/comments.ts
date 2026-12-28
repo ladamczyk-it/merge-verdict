@@ -240,6 +240,10 @@ export function finalReviewText(councilCase: ReviewedCase, review: FinalReview):
   ].join('\n\n');
 }
 
+export function openerText(caseId: number): string {
+  return `Case ${caseId} has been registered. The council will begin the hearing shortly.`;
+}
+
 export function noticeText(caseId: number, reason: string): string {
   return `Case ${caseId} could not be reviewed: ${reason}`;
 }

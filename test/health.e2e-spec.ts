@@ -1,4 +1,6 @@
-import { rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { jest } from '@jest/globals';
 import { Logger } from '@nestjs/common';
@@ -12,15 +14,35 @@ import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types.js';
 
 const originalPath = process.env.PATH;
+const originalHome = process.env.HOME;
+const originalOauthToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
 let app: INestApplication<App>;
 let directories: string[] = [];
+let fakeHome: string;
 
 const installClis = (...clis: FakeCli[]) => {
   directories = putOnlyOnPath(clis);
 };
 
+const writeAuthFiles = () => {
+  mkdirSync(join(fakeHome, '.claude'), { recursive: true });
+  writeFileSync(
+    join(fakeHome, '.claude', '.credentials.json'),
+    JSON.stringify({ claudeAiOauth: { refreshToken: 'rt' } })
+  );
+  mkdirSync(join(fakeHome, '.gemini', 'antigravity-cli'), { recursive: true });
+  writeFileSync(
+    join(fakeHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified'),
+    JSON.stringify({ token: { refresh_token: 'agy-rt' } })
+  );
+};
+
 // A new app per test, because CLI results are remembered for a minute.
 beforeEach(async () => {
+  fakeHome = mkdtempSync(join(tmpdir(), 'pr-council-health-e2e-'));
+  process.env.HOME = fakeHome;
+  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  writeAuthFiles();
   app = await getApp();
   await app.get(SchedulerRegistry).getCronJob('retry-sweeper').stop();
 });
@@ -28,12 +50,19 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   process.env.PATH = originalPath;
+  process.env.HOME = originalHome;
+  if (originalOauthToken === undefined) {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  } else {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = originalOauthToken;
+  }
   jest.restoreAllMocks();
+  rmSync(fakeHome, { recursive: true, force: true });
   directories.forEach((directory) => rmSync(directory, { recursive: true, force: true }));
 });
 
 describe('GET /health', () => {
-  it('answers 200 with every check ok when both CLIs work', async () => {
+  it('answers 200 with every check and auth entry ok when both CLIs work', async () => {
     installClis(fakeCli('claude'), fakeCli('agy'));
 
     const response = await request(app.getHttpServer()).get('/health');
@@ -42,6 +71,7 @@ describe('GET /health', () => {
     expect(response.body).toStrictEqual({
       status: 'ok',
       checks: { database: 'ok', claude: 'ok', agy: 'ok' },
+      auth: { claude: { status: 'ok' }, agy: { status: 'ok' } },
     });
   });
 
@@ -55,6 +85,7 @@ describe('GET /health', () => {
     expect(response.body).toStrictEqual({
       status: 'failed',
       checks: { database: 'ok', claude: 'ok', agy: 'failed' },
+      auth: { claude: { status: 'ok' }, agy: { status: 'ok' } },
     });
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('agy'));
   });

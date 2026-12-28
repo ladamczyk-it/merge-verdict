@@ -34,13 +34,15 @@ const newPullRequest = () => {
   };
 };
 
+const openedCase = { caseId: expect.any(Number), createdAt: expect.any(Date) };
+
 describe('DocketService.openCase on a first event', () => {
   it('creates a QUEUED case holding every field it was given', async () => {
     const event = newPullRequest();
 
     const opened = await council.docket.openCase(event);
 
-    expect(opened).toStrictEqual({ caseId: expect.any(Number) });
+    expect(opened).toStrictEqual(openedCase);
     const { caseId } = opened as { caseId: number };
     await expect(council.docket.load(caseId)).resolves.toMatchObject({
       ...event,
@@ -74,9 +76,9 @@ describe('DocketService.openCase when the pull request has moved on', () => {
     const event = newPullRequest();
     await caseOf(event, { status });
 
-    await expect(council.docket.openCase({ ...event, ...change })).resolves.toStrictEqual({
-      caseId: expect.any(Number),
-    });
+    await expect(council.docket.openCase({ ...event, ...change })).resolves.toStrictEqual(
+      openedCase
+    );
 
     await expect(statusesOf(event)).resolves.toStrictEqual(['SUPERSEDED', 'QUEUED']);
   });
@@ -126,9 +128,7 @@ describe('DocketService.openCase on a commit that has a case', () => {
       const event = newPullRequest();
       await caseOf(event, { status });
 
-      await expect(council.docket.openCase(event)).resolves.toStrictEqual({
-        caseId: expect.any(Number),
-      });
+      await expect(council.docket.openCase(event)).resolves.toStrictEqual(openedCase);
 
       await expect(statusesOf(event)).resolves.toStrictEqual([status, 'QUEUED']);
     }
@@ -141,9 +141,7 @@ describe('DocketService.openCase on a commit reviewed before the last one', () =
     await caseOf(event, { status: 'RESOLVED_APPROVED' });
     await caseOf({ ...event, headSha: 'c'.repeat(40) }, { status: 'RESOLVED_APPROVED' });
 
-    await expect(council.docket.openCase(event)).resolves.toStrictEqual({
-      caseId: expect.any(Number),
-    });
+    await expect(council.docket.openCase(event)).resolves.toStrictEqual(openedCase);
 
     await expect(statusesOf(event)).resolves.toStrictEqual([
       'RESOLVED_APPROVED',
@@ -176,7 +174,7 @@ describe('DocketService.openCase on an event of the same second', () => {
 
     await expect(
       council.docket.openCase({ ...event, headSha: 'c'.repeat(40) })
-    ).resolves.toStrictEqual({ caseId: expect.any(Number) });
+    ).resolves.toStrictEqual(openedCase);
 
     await expect(statusesOf(event)).resolves.toStrictEqual(['SUPERSEDED', 'QUEUED']);
   });
@@ -203,7 +201,7 @@ describe('DocketService.openCase on a case without an event time', () => {
 
     await expect(
       council.docket.openCase({ ...event, headSha: 'c'.repeat(40), prUpdatedAt: at(0) })
-    ).resolves.toStrictEqual({ caseId: expect.any(Number) });
+    ).resolves.toStrictEqual(openedCase);
   });
 });
 
@@ -233,10 +231,7 @@ describe('DocketService.openCase called twice at once', () => {
       council.docket.openCase(event),
     ]);
 
-    expect(opened).toStrictEqual([
-      { caseId: expect.any(Number) },
-      { ignored: 'this commit already has a case' },
-    ]);
+    expect(opened).toStrictEqual([openedCase, { ignored: 'this commit already has a case' }]);
     await expect(statusesOf(event)).resolves.toStrictEqual(['QUEUED']);
   });
 });

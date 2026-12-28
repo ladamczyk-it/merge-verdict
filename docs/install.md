@@ -136,7 +136,7 @@ docker compose up -d
 
 To build from local source instead (e.g., for a custom host UID/GID or unreleased changes), run `docker compose up -d --build`.
 
-Startup automatically runs `npx prisma migrate deploy` to create/update `/data/pr-council.db`.
+Startup automatically applies pending SQLite migrations (`node build/src/prisma/migrate.js`) to create/update `/data/pr-council.db`.
 
 Check the container and health endpoint:
 

@@ -278,6 +278,10 @@ export const fakeGitHub = () => {
       return postComment(body?.body as string);
     }
 
+    if (method === 'POST' && /\/issues\/\d+\/comments$/.test(path)) {
+      return post((id) => mainThread.push(ownComment(id, body?.body as string)));
+    }
+
     const login = /\/collaborators\/([^/]+)\/permission$/.exec(path)?.[1];
 
     if (method === 'GET' && login) {

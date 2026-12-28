@@ -178,7 +178,9 @@ const toJson = (value: object): Prisma.InputJsonValue =>
 export class DocketService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async openCase(pullRequest: PullRequestEvent): Promise<{ caseId: number } | { ignored: string }> {
+  async openCase(
+    pullRequest: PullRequestEvent
+  ): Promise<{ caseId: number; createdAt: Date } | { ignored: string }> {
     const { repo, prNumber, headSha, baseRef, prUpdatedAt } = pullRequest;
 
     // The adapter has one connection: a query outside `tx` would join this transaction.
@@ -210,9 +212,9 @@ export class DocketService {
         return { ignored: 'this commit already has a case' };
       }
 
-      const { id } = await tx.case.create({ data: pullRequest });
+      const { id, createdAt } = await tx.case.create({ data: pullRequest });
 
-      return { caseId: id };
+      return { caseId: id, createdAt };
     });
   }
 

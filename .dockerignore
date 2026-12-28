@@ -7,3 +7,7 @@ data
 var
 prisma/client
 docker
+docs
+test
+.github
+scripts

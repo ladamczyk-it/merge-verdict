@@ -138,8 +138,10 @@ const markerFor = ({ id, createdAt }: CouncilCase, code: string, turn: number): 
 
 type ReviewPurpose = 'final' | 'unreviewable';
 
-const reviewMarkerFor = ({ id, createdAt }: CouncilCase, purpose: ReviewPurpose): string =>
-  `<!-- pr-council:case=${id}-${createdAt.getTime()}:${purpose} -->`;
+const reviewMarkerFor = (
+  { id, createdAt }: Pick<CouncilCase, 'id' | 'createdAt'>,
+  purpose: ReviewPurpose | 'opener'
+): string => `<!-- pr-council:case=${id}-${createdAt.getTime()}:${purpose} -->`;
 
 const isMarked =
   (marker: string) =>
@@ -297,6 +299,25 @@ export class GitHubService {
     }
 
     return markedReviewId;
+  }
+
+  async postOpener(
+    councilCase: Pick<CouncilCase, 'id' | 'createdAt' | 'repo' | 'prNumber'>,
+    body: string
+  ): Promise<void> {
+    const marker = reviewMarkerFor(councilCase, 'opener');
+    const { owner, repo, pull_number: issue_number } = pullRequestParameters(councilCase);
+
+    try {
+      await this.octokit.rest.issues.createComment({
+        owner,
+        repo,
+        issue_number,
+        body: buildBody(body, marker),
+      });
+    } catch (error) {
+      throw toCouncilError('post opener comment', error);
+    }
   }
 
   async readComments(pullRequest: {
