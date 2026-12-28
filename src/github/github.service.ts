@@ -4,6 +4,7 @@ import { Octokit } from '@octokit/rest';
 import { RetryableError } from '#src/common/retryable-error.js';
 
 import { buildBody, roleLabels } from './comment-body.js';
+import { GitHubInstallations } from './create-octokit.js';
 import { GitHubError, toCouncilError } from './github-error.js';
 import {
   commentThreadsQuery,
@@ -162,7 +163,11 @@ interface OpenedThread {
 export class GitHubService {
   private readonly logger = new Logger(GitHubService.name);
 
-  constructor(private readonly octokit: Octokit) {}
+  private readonly octokit: Octokit;
+
+  constructor(installations: GitHubInstallations) {
+    this.octokit = installations.for(null);
+  }
 
   async openThread(
     councilCase: CouncilCase,

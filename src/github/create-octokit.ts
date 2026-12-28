@@ -20,11 +20,33 @@ const isPrivateKey = (value: string): boolean => {
 const fetchWithTimeout = (url: string, init: RequestInit): Promise<Response> =>
   globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
 
-export const createOctokit = (env: NodeJS.ProcessEnv): Octokit => {
+export class GitHubInstallations {
+  constructor(private readonly octokits: ReadonlyMap<bigint, Octokit>) {}
+
+  has(installationId: bigint): boolean {
+    return this.octokits.has(installationId);
+  }
+
+  /** `null` is the first listed installation, for cases older than the column. */
+  for(installationId: bigint | null): Octokit {
+    const octokit =
+      installationId === null
+        ? this.octokits.values().next().value
+        : this.octokits.get(installationId);
+
+    if (!octokit) {
+      throw new Error(`installation ${installationId} is not listed in GITHUB_APP_INSTALLATION_ID`);
+    }
+
+    return octokit;
+  }
+}
+
+export const createOctokit = (env: NodeJS.ProcessEnv): GitHubInstallations => {
   const {
     GITHUB_APP_ID: appId,
     GITHUB_APP_PRIVATE_KEY: privateKey = '',
-    GITHUB_APP_INSTALLATION_ID: installationId = '',
+    GITHUB_APP_INSTALLATION_ID: installationList = '',
   } = env;
   const missing = appVariables.filter((name) => !env[name]);
 
@@ -36,17 +58,24 @@ export const createOctokit = (env: NodeJS.ProcessEnv): Octokit => {
     throw new Error('GITHUB_APP_PRIVATE_KEY is not a readable private key');
   }
 
-  if (!/^\d+$/.test(installationId)) {
-    throw new Error('GITHUB_APP_INSTALLATION_ID must be digits only');
+  const installationIds = installationList.split(',').map((id) => id.trim());
+
+  if (!installationIds.every((id) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))) {
+    throw new Error(
+      'GITHUB_APP_INSTALLATION_ID must be one or more comma-separated positive integers'
+    );
   }
 
-  return new Octokit({
-    authStrategy: createAppAuth,
-    request: { fetch: fetchWithTimeout },
-    auth: {
-      appId,
-      privateKey,
-      installationId: Number(installationId),
-    },
-  });
+  const createFor = (installationId: string) =>
+    new Octokit({
+      authStrategy: createAppAuth,
+      request: { fetch: fetchWithTimeout },
+      auth: {
+        appId,
+        privateKey,
+        installationId: Number(installationId),
+      },
+    });
+
+  return new GitHubInstallations(new Map(installationIds.map((id) => [BigInt(id), createFor(id)])));
 };

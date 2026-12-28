@@ -69,7 +69,7 @@ const findForbidden = (html: string): string[] =>
 const codeBlocks = (html: string): string[] => html.match(/<pre\b[\s\S]*?<\/pre>/g) ?? [];
 
 describe('real GitHub', () => {
-  let octokit: ReturnType<typeof createOctokit>;
+  let octokit: ReturnType<ReturnType<typeof createOctokit>['for']>;
   let service: GitHubService;
   let councilCase: Parameters<GitHubService['openThread']>[0];
   let pull: { owner: string; repo: string; pull_number: number };
@@ -133,8 +133,9 @@ describe('real GitHub', () => {
     const { repo, prNumber } = readTarget(process.env);
     const [owner, name] = repo.split('/');
     pull = { owner, repo: name, pull_number: prNumber };
-    octokit = createOctokit(process.env);
-    service = new GitHubService(octokit);
+    const installations = createOctokit(process.env);
+    octokit = installations.for(null);
+    service = new GitHubService(installations);
 
     const { data } = await octokit.rest.pulls.get(pull);
     // The creation time goes into every marker, so no run finds the comments of another.
