@@ -58,7 +58,7 @@ export const createOctokit = (env: NodeJS.ProcessEnv): GitHubInstallations => {
     throw new Error('GITHUB_APP_PRIVATE_KEY is not a readable private key');
   }
 
-  const installationIds = installationList.split(',').map((id) => id.trim());
+  const installationIds = [...new Set(installationList.split(',').map((id) => id.trim()))];
 
   if (!installationIds.every((id) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))) {
     throw new Error(

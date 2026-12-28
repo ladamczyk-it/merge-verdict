@@ -10,9 +10,16 @@ import {
   commentThreadsQuery,
   mainThreadQuery,
   moreThreadCommentsQuery,
-  pageFields,
   submittedReviewsQuery,
 } from './pull-request-comments.js';
+import {
+  commentsQuery,
+  dismissableReviewsQuery,
+  dismissMutation,
+  pullRequestStateQuery,
+  reviewsQuery,
+  threadsQuery,
+} from './github-queries.js';
 
 import type {
   CommentThread,
@@ -27,7 +34,7 @@ type CouncilCase = Pick<
   Case,
   'id' | 'createdAt' | 'repo' | 'prNumber' | 'headSha' | 'installationId'
 >;
-type PullRequestRef = Pick<CouncilCase, 'repo' | 'prNumber' | 'installationId'>;
+export type PullRequestRef = Pick<CouncilCase, 'repo' | 'prNumber' | 'installationId'>;
 type Anchor =
   | { type: 'line'; path: string; startLine: number; endLine: number }
   | { type: 'file'; path: string };
@@ -66,55 +73,6 @@ interface ListedThread {
   id: string;
   comments: Page<AuthoredBody>;
 }
-
-const authoredBodyFields = `${pageFields}
-  nodes { fullDatabaseId body viewerDidAuthor }`;
-
-const threadsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $cursor) {
-        ${pageFields}
-        nodes { id comments(first: 100) { ${authoredBodyFields} } }
-      }
-    }
-  }
-}`;
-
-const commentsQuery = `query ($threadId: ID!, $cursor: String) {
-  node(id: $threadId) {
-    ... on PullRequestReviewThread { comments(first: 100, after: $cursor) { ${authoredBodyFields} } }
-  }
-}`;
-
-const reviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      viewerDidAuthor
-      reviews(first: 100, after: $cursor) { ${authoredBodyFields} }
-    }
-  }
-}`;
-
-const dismissableReviewsQuery = `query ($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviews(first: 100, after: $cursor) { ${pageFields} nodes { id viewerDidAuthor state } }
-    }
-  }
-}`;
-
-const pullRequestStateQuery = `query ($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { isDraft headRefOid updatedAt }
-  }
-}`;
-
-const dismissMutation = `mutation ($reviewId: ID!, $message: String!) {
-  dismissPullRequestReview(input: { pullRequestReviewId: $reviewId, message: $message }) {
-    pullRequestReview { id }
-  }
-}`;
 
 type DismissableReview = Pick<SubmittedReview, 'state'> & { id: string; viewerDidAuthor: boolean };
 
@@ -487,7 +445,11 @@ export class GitHubService {
     }
   }
 
-  private async readWriteAccess(octokit: Octokit, repo: string, username: string) {
+  private async readWriteAccess(
+    octokit: Octokit,
+    repo: string,
+    username: string
+  ): Promise<boolean> {
     const [owner, repoName] = repo.split('/');
 
     try {
@@ -503,7 +465,11 @@ export class GitHubService {
     }
   }
 
-  private async setResolved(mutation: string, threadId: string, installationId: bigint | null) {
+  private async setResolved(
+    mutation: string,
+    threadId: string,
+    installationId: bigint | null
+  ): Promise<boolean> {
     return this.mutateUnlessRefused(
       this.installations.for(installationId),
       mutation,

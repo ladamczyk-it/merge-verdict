@@ -7,6 +7,7 @@ import { findSuggestions } from './suggestions.js';
 import { cleanText } from './untrusted-text.js';
 
 import type { Suggestion } from './suggestions.js';
+import type { PullRequestRef } from '#src/github/github.service.js';
 import type {
   CommentThread,
   ListedComment,
@@ -138,11 +139,7 @@ export class StenographerService {
 
   constructor(private readonly github: GitHubService) {}
 
-  async read(pullRequest: {
-    repo: string;
-    prNumber: number;
-    installationId: bigint | null;
-  }): Promise<PullRequestRecords> {
+  async read(pullRequest: PullRequestRef): Promise<PullRequestRecords> {
     const { threads, mainThread, reviews } = await this.github.readComments(pullRequest);
     const hasAccess = this.accessCheck(pullRequest);
     let leftOut = 0;
@@ -197,10 +194,7 @@ export class StenographerService {
   private accessCheck({
     repo,
     installationId,
-  }: {
-    repo: string;
-    installationId: bigint | null;
-  }): (login: string) => Promise<boolean> {
+  }: Omit<PullRequestRef, 'prNumber'>): (login: string) => Promise<boolean> {
     const access = new Map<string, boolean>();
 
     return async (login) => {
