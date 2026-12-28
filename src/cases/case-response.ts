@@ -20,6 +20,7 @@ const toNumberId = (id: bigint | null): number | null => (id === null ? null : N
 export const toCaseListItem = (found: Omit<Case, 'prBody'>): CaseListItem => ({
   ...found,
   githubReviewId: toNumberId(found.githubReviewId),
+  installationId: toNumberId(found.installationId),
 });
 
 export const toCaseDetails = (found: LoadedCase): CaseDetails => ({
