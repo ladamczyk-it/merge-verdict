@@ -19,7 +19,7 @@ flowchart LR
   ORC -->|"Inline threads &\nfinal verdict"| GH
 ```
 
-1. **Intake**: GitHub sends a `pull_request` webhook. PR Council verifies the signature, checks installation ID, action, draft status, bot filter, and author write access, then opens a **case** in SQLite.
+1. **Intake**: GitHub sends a `pull_request` webhook. PR Council verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, and author write access, then opens a **case** in SQLite with that installation ID.
 2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/pr-council`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
 3. **Debate in inline threads**:
    - The **prosecutor** raises numbered claims (`C1`, `C2`, ...) from the diff and preflight facts (and checks carried claims on follow-up reviews).
