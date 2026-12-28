@@ -256,9 +256,9 @@ describe('real GitHub', () => {
 
   it('resolves, resolves again and reopens without an error', async () => {
     const results = {
-      resolve: await service.resolveThread(first.threadId),
-      resolveAgain: await service.resolveThread(first.threadId),
-      reopen: await service.reopenThread(first.threadId),
+      resolve: await service.resolveThread(first.threadId, null),
+      resolveAgain: await service.resolveThread(first.threadId, null),
+      reopen: await service.reopenThread(first.threadId, null),
     };
     print('thread results', results);
 
@@ -317,7 +317,7 @@ describe('real GitHub', () => {
   it('reopens a thread that is already open', async () => {
     const { threadId } = await open('C3', 'A thread that nobody resolved.');
 
-    const reopened = await service.reopenThread(threadId);
+    const reopened = await service.reopenThread(threadId, null);
     print('reopen of an open thread', reopened);
 
     expect(reopened).toStrictEqual(expect.any(Boolean));

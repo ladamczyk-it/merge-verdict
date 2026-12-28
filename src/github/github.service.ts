@@ -408,12 +408,13 @@ export class GitHubService {
     return { isDraft, headSha: headRefOid, updatedAt: new Date(updatedAt) };
   }
 
-  async getToken(): Promise<string> {
+  async getToken(installationId: bigint | null): Promise<string> {
+    const octokit = this.installations.for(installationId);
     let auth: unknown;
 
     try {
       // Without `refresh`, a cached App token can be 59 of its 60 minutes old.
-      auth = await this.octokit.auth({ type: 'installation', refresh: true });
+      auth = await octokit.auth({ type: 'installation', refresh: true });
     } catch (error) {
       throw toCouncilError('get token', error);
     }
@@ -444,12 +445,12 @@ export class GitHubService {
     }
   }
 
-  async resolveThread(threadId: string): Promise<boolean> {
-    return this.setResolved('resolveReviewThread', threadId);
+  async resolveThread(threadId: string, installationId: bigint | null): Promise<boolean> {
+    return this.setResolved('resolveReviewThread', threadId, installationId);
   }
 
-  async reopenThread(threadId: string): Promise<boolean> {
-    return this.setResolved('unresolveReviewThread', threadId);
+  async reopenThread(threadId: string, installationId: bigint | null): Promise<boolean> {
+    return this.setResolved('unresolveReviewThread', threadId, installationId);
   }
 
   async dismissBlockingReviews(
@@ -500,9 +501,9 @@ export class GitHubService {
     }
   }
 
-  private async setResolved(mutation: string, threadId: string): Promise<boolean> {
+  private async setResolved(mutation: string, threadId: string, installationId: bigint | null) {
     return this.mutateUnlessRefused(
-      this.octokit,
+      this.installations.for(installationId),
       mutation,
       `mutation ($threadId: ID!) { ${mutation}(input: { threadId: $threadId }) { thread { id } } }`,
       { threadId },

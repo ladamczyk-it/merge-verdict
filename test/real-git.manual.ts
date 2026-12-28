@@ -68,7 +68,7 @@ describe('real git', () => {
   let result: Awaited<ReturnType<GitService['diff']>>;
 
   beforeAll(async () => {
-    const token = await new GitHubService(createOctokit(process.env)).getToken();
+    const token = await new GitHubService(createOctokit(process.env)).getToken(null);
     const repo = required('REAL_GIT_REPO');
     const prNumber = Number(required('REAL_GIT_PR'));
     const config = await parseAndValidate(
