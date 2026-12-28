@@ -24,11 +24,8 @@ if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
   exit 1
 fi
 
-echo "==> Running checks (typecheck, qoq:check, test, build)..."
-npm run typecheck
-npm run qoq:check
-npm test
-npm run build
+echo "==> Running checks..."
+npm run husky:pre-push
 
 current_version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
 
