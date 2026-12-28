@@ -45,7 +45,7 @@ export class WebhookController {
     // GitHub signs the events of anyone who installs a public App with our secret too.
     const installationId = await readInstallationId(body);
 
-    if (installationId === undefined || !this.github.isListedInstallation(BigInt(installationId))) {
+    if (installationId === undefined || !this.github.isListedInstallation(installationId)) {
       return { ignored: "the event is not from the council's installation" };
     }
 
@@ -75,7 +75,7 @@ export class WebhookController {
 
     if (
       authorLogin === null ||
-      !(await this.askForWriteAccess(repo, prNumber, authorLogin, BigInt(installationId)))
+      !(await this.askForWriteAccess(repo, prNumber, authorLogin, installationId))
     ) {
       return { ignored: 'the author has no write access' };
     }
@@ -91,7 +91,7 @@ export class WebhookController {
       prTitle,
       prBody,
       prUpdatedAt,
-      installationId: BigInt(installationId),
+      installationId,
     });
 
     if ('caseId' in answer) {
@@ -101,7 +101,7 @@ export class WebhookController {
         createdAt: answer.createdAt,
         repo,
         prNumber,
-        installationId: BigInt(installationId),
+        installationId,
       });
 
       return { caseId: answer.caseId };

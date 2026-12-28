@@ -79,9 +79,9 @@ class InstallationDto {
 }
 
 // Undefined instead of a rejection: a bad id is an event to ignore, not a bad request.
-export const readInstallationId = (body: unknown): Promise<number | undefined> =>
+export const readInstallationId = (body: unknown): Promise<bigint | undefined> =>
   parseAndValidate(InstallationDto, { id: (body as Unchecked)?.installation?.id }).then(
-    ({ id }) => id,
+    ({ id }) => BigInt(id),
     () => undefined
   );
 
