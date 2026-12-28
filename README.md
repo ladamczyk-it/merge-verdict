@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" width="128" height="128" alt="PR Council logo" />
+</p>
+
 # PR Council
 
 Automated GitHub pull request reviews run as a debate between three AI roles: a **prosecutor** raises claims, an **attorney** defends or concedes them from the code, and a **judge** settles deadlocks and writes the closing summary.

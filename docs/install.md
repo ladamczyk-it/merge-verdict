@@ -24,8 +24,9 @@ PR Council authenticates strictly as a GitHub App so it posts as `<app-name>[bot
    - **Contents**: Read and write _(required by GitHub to resolve and reopen review threads)_
 5. Under **Subscribe to events**, check **Pull request**.
 6. Create the app, then **Generate a private key** (downloads a `.pem` file).
-7. Note the **App ID**.
-8. Install the app on the repositories you want reviewed (**Install App**). Copy the **Installation ID** from the end of the installation settings URL (digits only).
+7. _(Optional)_ Upload [`docs/assets/github-app-icon.png`](assets/github-app-icon.png) under **Display information → Logo** as the app avatar.
+8. Note the **App ID**.
+9. Install the app on the repositories you want reviewed (**Install App**). Copy the **Installation ID** from the end of the installation settings URL (digits only).
 
 > [!TIP]
 > On every reviewed repository, enable **Dismiss stale pull request approvals when new commits are pushed** under branch protection rules. PR Council does not manually withdraw an earlier approval when new commits arrive.
