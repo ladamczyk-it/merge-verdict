@@ -76,7 +76,10 @@ export class WebhookController {
       return { ignored: 'the pull request was opened by a bot' };
     }
 
-    if (authorLogin === null || !(await this.askForWriteAccess(repo, prNumber, authorLogin))) {
+    if (
+      authorLogin === null ||
+      !(await this.askForWriteAccess(repo, prNumber, authorLogin, BigInt(installationId)))
+    ) {
       return { ignored: 'the author has no write access' };
     }
 
@@ -129,10 +132,11 @@ export class WebhookController {
   private async askForWriteAccess(
     repo: string,
     prNumber: number,
-    username: string
+    username: string,
+    installationId: bigint
   ): Promise<boolean> {
     try {
-      return await this.github.hasWriteAccess(repo, username);
+      return await this.github.hasWriteAccess(repo, username, installationId);
     } catch (error) {
       this.logger.warn(`${repo}#${prNumber}: ${(error as Error).message}`);
       throw new ServiceUnavailableException(

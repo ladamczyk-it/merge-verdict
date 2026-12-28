@@ -144,7 +144,7 @@ export class StenographerService {
     installationId: bigint | null;
   }): Promise<PullRequestRecords> {
     const { threads, mainThread, reviews } = await this.github.readComments(pullRequest);
-    const hasAccess = this.accessCheck(pullRequest.repo);
+    const hasAccess = this.accessCheck(pullRequest);
     let leftOut = 0;
     const recordOfOthers: RecordOfOthers = async (comment) => {
       if (comment.viewerDidAuthor) {
@@ -194,13 +194,19 @@ export class StenographerService {
   }
 
   // Asks once for each login.
-  private accessCheck(repo: string): (login: string) => Promise<boolean> {
+  private accessCheck({
+    repo,
+    installationId,
+  }: {
+    repo: string;
+    installationId: bigint | null;
+  }): (login: string) => Promise<boolean> {
     const access = new Map<string, boolean>();
 
     return async (login) => {
       const isAllowed =
         access.get(login) ??
-        (await this.github.hasWriteAccess(repo, login).catch((error: unknown) => {
+        (await this.github.hasWriteAccess(repo, login, installationId).catch((error: unknown) => {
           // GitHub does not know the user.
           if (error instanceof GitHubError && error.reason === 'missing') {
             return false;

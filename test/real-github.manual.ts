@@ -163,7 +163,11 @@ describe('real GitHub', () => {
     const { data } = await octokit.rest.pulls.get(pull);
     const username = data.user.login;
 
-    const hasWriteAccess = await service.hasWriteAccess(councilCase.repo, username);
+    const hasWriteAccess = await service.hasWriteAccess(
+      councilCase.repo,
+      username,
+      councilCase.installationId
+    );
     print('write access', { username, hasWriteAccess });
 
     expect(hasWriteAccess).toStrictEqual(expect.any(Boolean));

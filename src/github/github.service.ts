@@ -167,11 +167,7 @@ interface OpenedThread {
 export class GitHubService {
   private readonly logger = new Logger(GitHubService.name);
 
-  private readonly octokit: Octokit;
-
-  constructor(private readonly installations: GitHubInstallations) {
-    this.octokit = installations.for(null);
-  }
+  constructor(private readonly installations: GitHubInstallations) {}
 
   async openThread(
     councilCase: CouncilCase,
@@ -428,7 +424,12 @@ export class GitHubService {
     return token;
   }
 
-  async hasWriteAccess(repo: string, username: string): Promise<boolean> {
+  async hasWriteAccess(
+    repo: string,
+    username: string,
+    installationId: bigint | null
+  ): Promise<boolean> {
+    const octokit = this.installations.for(installationId);
     // A race, not a signal: the limit covers the token request, and `fetchWithTimeout` sets its own.
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -439,7 +440,7 @@ export class GitHubService {
     });
 
     try {
-      return await Promise.race([this.readWriteAccess(repo, username), deadline]);
+      return await Promise.race([this.readWriteAccess(octokit, repo, username), deadline]);
     } finally {
       clearTimeout(timer);
     }
@@ -482,11 +483,11 @@ export class GitHubService {
     }
   }
 
-  private async readWriteAccess(repo: string, username: string): Promise<boolean> {
+  private async readWriteAccess(octokit: Octokit, repo: string, username: string) {
     const [owner, repoName] = repo.split('/');
 
     try {
-      const { data } = await this.octokit.rest.repos.getCollaboratorPermissionLevel({
+      const { data } = await octokit.rest.repos.getCollaboratorPermissionLevel({
         owner,
         repo: repoName,
         username,
