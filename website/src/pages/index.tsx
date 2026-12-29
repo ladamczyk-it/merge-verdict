@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
 
+import Link from '@docusaurus/Link';
 import { PageMetadata } from '@docusaurus/theme-common';
-import { HomePage } from '@internal/docusaurus-theme/HomePage';
+import githubStyles from '@internal/docusaurus-theme/github-button.module.css';
+import styles from '@internal/docusaurus-theme/hero.module.css';
+import Layout from '@theme/Layout';
 
 import { GitHubWorkflow } from '../components/GitHubWorkflow';
 
 const TITLE = 'Merge Verdict: adversarial AI pull request reviews';
 
 const DESCRIPTION =
-  'Self-hosted Docker service that reviews GitHub pull requests via a prosecutor, attorney, and judge debate on your local Claude Code and Antigravity CLIs.';
+  'Alpha (self-testing) self-hosted Docker service that reviews GitHub pull requests via a prosecutor, attorney, and judge debate on your local Claude Code and Antigravity CLIs.';
 
 const KEYWORDS = [
   'GitHub pull request review',
@@ -42,22 +45,39 @@ const FEATURES = [
   },
 ];
 
-const INSTALL = `curl -fsSLO https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/docker-compose.yml
-curl -fsSL https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/.env.example -o .env
-docker compose pull && docker compose up -d`;
-
 const Home = (): ReactNode => (
-  <>
+  <Layout>
     <PageMetadata description={DESCRIPTION} keywords={KEYWORDS} title={TITLE} />
-    <HomePage
-      features={FEATURES}
-      heading="Adversarial AI pull request reviews"
-      install={INSTALL}
-      opener="A prosecutor raises claims, an attorney checks the code, and a judge settles deadlocks — while code decides the final GitHub verdict."
-    >
+    <main>
+      <header className={styles.hero}>
+        <div className={styles.heroContent}>
+          <div className={styles.heroTop}>
+            <div className={styles.heroText}>
+              <h1 className={styles.heroTitle}>Adversarial AI pull request reviews</h1>
+              <p className={styles.heroTagline}>
+                A prosecutor raises claims, an attorney checks the code, and a judge settles
+                deadlocks — while code decides the final GitHub verdict.
+              </p>
+            </div>
+            <div className={styles.heroActions}>
+              <Link className={githubStyles.githubButton ?? ''} to="/docs/">
+                Get Started
+              </Link>
+            </div>
+          </div>
+        </div>
+      </header>
       <GitHubWorkflow />
-    </HomePage>
-  </>
+      <ul className={styles.features}>
+        {FEATURES.map(({ title, description }) => (
+          <li key={title} className={styles.feature}>
+            <h2 className={styles.featureTitle}>{title}</h2>
+            <p className={styles.featureDescription}>{description}</p>
+          </li>
+        ))}
+      </ul>
+    </main>
+  </Layout>
 );
 
 export default Home;

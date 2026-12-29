@@ -2,39 +2,67 @@ import type { ReactNode } from 'react';
 
 import styles from './styles.module.css';
 
-const DIFF_LINES = [
-  { num: 141, text: 'export async function getValidToken(): Promise<string> {' },
-  { num: 142, text: '  if (isExpiringSoon(current)) return refreshSession();', flag: true },
-  { num: 143, text: '  return current.accessToken;' },
-  { num: 144, text: '}' },
+interface IDiffHunk {
+  path: string;
+  anchor: string;
+  lines: { num: number; text: string; flagged?: boolean }[];
+}
+
+const HUNKS: readonly IDiffHunk[] = [
+  {
+    path: 'src/auth/refresh.ts',
+    anchor: 'line 142',
+    lines: [
+      { num: 141, text: 'export async function getValidToken() {' },
+      { num: 142, text: '  if (isExpiringSoon(cur)) return refreshSession();', flagged: true },
+    ],
+  },
+  {
+    path: 'src/auth/retry.ts',
+    anchor: 'lines 34–41',
+    lines: [
+      { num: 34, text: '  if (res.status >= 500) return retry();', flagged: true },
+      { num: 35, text: '  attempts += 1;' },
+    ],
+  },
 ];
 
-function getFlaggedLineClass(step: number): string {
-  if (step >= 4) {
+function getFlaggedClass(path: string, step: number): string {
+  if (step < 2) {
+    return `${styles.diffLine} ${styles.diffLineAdded}`;
+  }
+  if (path.endsWith('refresh.ts') && step >= 4) {
     return `${styles.diffLine} ${styles.diffLineResolved}`;
   }
-  if (step >= 2) {
-    return `${styles.diffLine} ${styles.diffLineFlagged}`;
-  }
-  return `${styles.diffLine} ${styles.diffLineAdded}`;
+  return `${styles.diffLine} ${styles.diffLineFlagged}`;
 }
 
 export const WorkflowDiff = ({ step }: { step: number }): ReactNode => {
-  const line142Class = getFlaggedLineClass(step);
+  const visible = step >= 1;
   return (
-    <div className={styles.diffCard}>
-      <div className={styles.diffHeader}>
-        <span className={styles.diffPath}>src/auth/refresh.ts</span>
-        <span className={styles.preflightBadge}>preflight: 3 files · 100% read</span>
-      </div>
-      <pre className={styles.diffCode}>
-        {DIFF_LINES.map(({ num, text, flag }) => (
-          <div className={flag ? line142Class : styles.diffLine} key={num}>
-            <span className={styles.lineNo}>{num}</span>
-            <span>{text}</span>
+    <div
+      aria-hidden={!visible}
+      className={`${styles.diffGrid} ${styles.stage} ${visible ? styles.stageVisible : ''}`}
+    >
+      {HUNKS.map((hunk) => (
+        <div className={styles.diffCard} key={hunk.path}>
+          <div className={styles.diffHeader}>
+            <span className={styles.diffPath}>{hunk.path}</span>
+            <span className={styles.preflightBadge}>{hunk.anchor}</span>
           </div>
-        ))}
-      </pre>
+          <pre className={styles.diffCode}>
+            {hunk.lines.map(({ num, text, flagged }) => (
+              <div
+                className={flagged ? getFlaggedClass(hunk.path, step) : styles.diffLine}
+                key={num}
+              >
+                <span className={styles.lineNo}>{num}</span>
+                <span>{text}</span>
+              </div>
+            ))}
+          </pre>
+        </div>
+      ))}
     </div>
   );
 };

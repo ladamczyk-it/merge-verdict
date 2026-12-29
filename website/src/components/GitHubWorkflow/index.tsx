@@ -19,12 +19,11 @@ const STEPS: readonly IStep[] = [
   { id: 'attorney', label: 'Attorney', accent: '#0ea5e9', bg: 'rgb(14 165 233 / 16%)' },
   { id: 'evaluate', label: 'Rebuttal', accent: '#f43f5e', bg: 'rgb(244 63 94 / 16%)' },
   { id: 'judge', label: 'Judge', accent: '#f59e0b', bg: 'rgb(245 158 11 / 16%)' },
-  { id: 'verdict', label: 'Verdict', accent: '#3fb950', bg: 'rgb(63 185 80 / 16%)' },
+  { id: 'verdict', label: 'PR status', accent: '#f85149', bg: 'rgb(248 81 73 / 18%)' },
 ];
 
 const LAST_STEP = STEPS.length - 1;
-const STEP_MS = 2300;
-const HOLD_LAST_MS = 3800;
+const STEP_MS = 4000;
 
 function getStepPillClass(idx: number, step: number): string {
   if (idx === step) {
@@ -36,23 +35,37 @@ function getStepPillClass(idx: number, step: number): string {
   return styles.stepPill;
 }
 
+function getPlayLabel(playing: boolean, step: number): string {
+  if (playing) {
+    return 'Pause';
+  }
+  return step >= LAST_STEP ? 'Replay' : 'Play';
+}
+
 export const GitHubWorkflow = (): ReactNode => {
-  // Start on the complete final frame so SSR, no-JS, and reduced-motion users see the full story.
-  const [step, setStep] = useState(LAST_STEP);
+  const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(true);
 
   useEffect(() => {
-    if (
-      !playing ||
-      typeof window === 'undefined' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (!playing || typeof window === 'undefined') {
       return undefined;
     }
-    const delay = step === LAST_STEP ? HOLD_LAST_MS : STEP_MS;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const reducedTimer = window.setTimeout(() => {
+        setStep(LAST_STEP);
+        setPlaying(false);
+      }, 0);
+      return () => window.clearTimeout(reducedTimer);
+    }
+    if (step >= LAST_STEP) {
+      const stopTimer = window.setTimeout(() => {
+        setPlaying(false);
+      }, 0);
+      return () => window.clearTimeout(stopTimer);
+    }
     const timer = window.setTimeout(() => {
-      setStep((current) => (current >= LAST_STEP ? 0 : current + 1));
-    }, delay);
+      setStep((current) => Math.min(current + 1, LAST_STEP));
+    }, STEP_MS);
     return () => window.clearTimeout(timer);
   }, [playing, step]);
 
@@ -61,7 +74,19 @@ export const GitHubWorkflow = (): ReactNode => {
     setStep(next);
   };
 
+  const togglePlay = () => {
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    if (step >= LAST_STEP) {
+      setStep(0);
+    }
+    setPlaying(true);
+  };
+
   const progress = ((step + 1) / STEPS.length) * 100;
+  const changesRequested = step >= LAST_STEP;
 
   return (
     <section
@@ -77,6 +102,11 @@ export const GitHubWorkflow = (): ReactNode => {
           </div>
           <div className={styles.prMeta}>
             <span className={styles.openBadge}>Open</span>
+            <span
+              className={changesRequested ? styles.statusBadgeBlocked : styles.statusBadgePending}
+            >
+              {changesRequested ? 'Changes requested' : 'Review pending'}
+            </span>
             <span className={styles.branch}>feat/token-refresh</span>
             <span>→</span>
             <span className={styles.branch}>main</span>
@@ -96,10 +126,10 @@ export const GitHubWorkflow = (): ReactNode => {
           <button
             aria-pressed={playing}
             className={styles.ctrlBtn}
-            onClick={() => setPlaying((value) => !value)}
+            onClick={togglePlay}
             type="button"
           >
-            {playing ? 'Pause' : 'Play'}
+            {getPlayLabel(playing, step)}
           </button>
           <button
             aria-label="Next step"
@@ -138,8 +168,8 @@ export const GitHubWorkflow = (): ReactNode => {
           <span className={styles.intakeCheck}>✓ HMAC verified · write access ok</span>
           <span className={styles.intakeCase}>Case 42 · SQLite queue</span>
         </div>
-        {step >= 1 && <WorkflowDiff step={step} />}
-        {step >= 2 && <ClaimThreads step={step} />}
+        <WorkflowDiff step={step} />
+        <ClaimThreads step={step} />
         <JudgeAndVerdict step={step} />
       </div>
 

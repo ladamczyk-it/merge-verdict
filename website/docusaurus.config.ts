@@ -2,6 +2,8 @@ import { createConfig } from '@internal/docusaurus-theme/config';
 
 import packageJson from '../package.json' with { type: 'json' };
 
+import type * as Preset from '@docusaurus/preset-classic';
+
 const config = createConfig({
   tool: 'merge-verdict',
   title: 'Merge Verdict',
@@ -63,10 +65,32 @@ const headTags = (config.headTags ?? []).map((tag) =>
     : tag
 );
 
+const themeConfig = config.themeConfig as Preset.ThemeConfig;
+const navbarItems = themeConfig.navbar?.items ?? [];
+const versionIdx = navbarItems.findIndex((item) => item.type === 'docsVersionDropdown');
+const alphaItem = {
+  type: 'html' as const,
+  position: 'right' as const,
+  value:
+    '<span class="navbar-alpha-badge" title="Currently self-testing on our own pull requests">Alpha · self-testing</span>',
+};
+const updatedNavbarItems =
+  versionIdx === -1
+    ? [alphaItem, ...navbarItems]
+    : [...navbarItems.slice(0, versionIdx), alphaItem, ...navbarItems.slice(versionIdx)];
+
 // Template sync never bumps `@docusaurus/theme-mermaid`, so bump it alongside `@docusaurus/core`.
 export default {
   ...config,
   headTags,
+  clientModules: [...(config.clientModules ?? []), './src/css/alpha-badge.css'],
   markdown: { ...config.markdown, mermaid: true },
   themes: ['@docusaurus/theme-mermaid', ...(config.themes ?? [])],
+  themeConfig: {
+    ...themeConfig,
+    navbar: {
+      ...themeConfig.navbar,
+      items: updatedNavbarItems,
+    },
+  },
 };
