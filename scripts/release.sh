@@ -30,9 +30,15 @@ npm run husky:pre-push
 current_version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
 
 if [[ "$current_version" != "$version" ]]; then
-  echo "==> Bumping package.json from ${current_version} to ${version}..."
+  echo "==> Bumping package.json and docker-compose.yml from ${current_version} to ${version}..."
   npm version "$version" -m "chore(release): ${tag}"
 else
+  node scripts/sync-compose-version.mjs
+  if ! git diff --quiet docker-compose.yml; then
+    echo "==> Syncing docker-compose.yml to ${version}..."
+    git add docker-compose.yml
+    git commit -m "chore(release): sync docker-compose version to ${tag}"
+  fi
   echo "==> package.json is already at ${version}; creating annotated tag ${tag}..."
   git tag -a "$tag" -m "Release ${tag}"
 fi

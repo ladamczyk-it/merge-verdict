@@ -32,7 +32,7 @@ Merge Verdict uses **Option A** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-
 
 - **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/merge-verdict`, paired with a GitHub Release.
 - **Deployment**: Users clone the repo for `docker-compose.yml`, `verdict.config.yaml`, `skills/`, and the `docker/` security overrides, then pull the pinned image with `docker compose pull && docker compose up -d`.
-- **Versioning**: `MERGE_VERDICT_VERSION` defaults to `0.1.0` in [docker-compose.yml](../docker-compose.yml). Bump it when cutting a new release (or set it in `.env`).
+- **Versioning**: `MERGE_VERDICT_VERSION` in [docker-compose.yml](../docker-compose.yml) defaults to the `package.json` version and is kept in sync automatically by the npm `version` lifecycle hook (`scripts/sync-compose-version.mjs`) and `./scripts/release.sh`. Set `MERGE_VERDICT_VERSION` in `.env` only to override it.
 
 ## How to cut a release
 
@@ -48,7 +48,7 @@ The script:
 
 1. Checks the semver format, clean git tree, and that tag `v<version>` does not already exist.
 2. Runs `typecheck`, `qoq:check`, `test`, and `build`.
-3. If `package.json` is not yet at `<version>`, runs `npm version <version> -m "chore(release): v<version>"`. If it already matches (as for `0.1.0`), it only creates the annotated tag `v<version>`.
+3. If `package.json` is not yet at `<version>`, runs `npm version <version> -m "chore(release): v<version>"`, which also updates the default `MERGE_VERDICT_VERSION` in [docker-compose.yml](../docker-compose.yml) and commits them together. If it already matches, it ensures `docker-compose.yml` is synced and creates the annotated tag `v<version>`.
 4. Prints the push command—it never pushes automatically.
 
 When ready, publish:
@@ -78,5 +78,4 @@ git push --follow-tags
 
 - Replace `"license": "UNLICENSED"` and `"private": true` in [package.json](../package.json) with your chosen license.
 - Review Anthropic's redistribution terms for `@anthropic-ai/claude-code` before switching the GHCR package visibility to **public**.
-- Consider updating the default `MERGE_VERDICT_VERSION` in [docker-compose.yml](../docker-compose.yml) on release bumps.
 - When moving to standalone deployment (Option B), bake `docker/claude-settings.json`, `docker/agy-settings.json`, and `docker/empty.md` into the image and attach a deploy bundle to the GitHub Release.
