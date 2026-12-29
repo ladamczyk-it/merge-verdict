@@ -41,7 +41,7 @@ Useful extras:
 
 ## Release model
 
-Merge Verdict uses **Option B** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)):
+Merge Verdict uses **Option B**:
 
 - **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/merge-verdict`, paired with a GitHub Release that attaches `docker-compose.yml` and `.env.example`.
 - **Deployment**: Users download those two files (no `git clone` needed), fill `.env`, and run `docker compose pull && docker compose up -d`. Default `verdict.config.yaml`, `skills/`, and `docker/` CLI lockdown templates are baked into the image; users can still bind-mount their own config or skills.

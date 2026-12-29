@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 
 import { PageMetadata } from '@docusaurus/theme-common';
 import { HomePage } from '@internal/docusaurus-theme/HomePage';
-import frame from '@internal/docusaurus-theme/terminal-window.module.css';
-import { TerminalWindow } from '@internal/docusaurus-theme/TerminalWindow';
+
+import { GitHubWorkflow } from '../components/GitHubWorkflow';
 
 const TITLE = 'Merge Verdict: adversarial AI pull request reviews';
 
@@ -55,16 +55,7 @@ const Home = (): ReactNode => (
       install={INSTALL}
       opener="A prosecutor raises claims, an attorney checks the code, and a judge settles deadlocks — while code decides the final GitHub verdict."
     >
-      <TerminalWindow label="Example debate flow on a GitHub pull request">
-        <div className={frame.terminal}>
-          <div className={frame.prompt}>Case 42 · PR #118 · opened</div>
-          <div>turn 1 [prosecutor/claude] raised C1 (BLOCKER), C2 (WARNING)</div>
-          <div>turn 2 [attorney/agy] C1 DEFENDED (verified quote), C2 CONCEDED</div>
-          <div>turn 3 [prosecutor/claude] C1 DISMISSED</div>
-          <div>turn 4 [judge/claude] 0 deadlocks, closing summary ready</div>
-          <div>✔ verdict: COMMENT (code-decided) — posted to GitHub</div>
-        </div>
-      </TerminalWindow>
+      <GitHubWorkflow />
     </HomePage>
   </>
 );

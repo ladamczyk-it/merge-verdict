@@ -145,7 +145,7 @@ Expect `Signed in`.
 
 ## 5. Pull and start the service
 
-Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict` (see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
+Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict`.
 
 If the GHCR package is **private**, log in once with a GitHub token that has `read:packages`:
 

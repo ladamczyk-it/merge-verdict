@@ -1,0 +1,583 @@
+/* GitHub-inspired PR debate preview styled with Merge Verdict's role palette:
+ * Prosecutor (#F43F5E), Attorney (#0EA5E9), Judge (#F59E0B).
+ */
+
+.shell {
+  --gh-bg: #0d1117;
+  --gh-surface: #161b22;
+  --gh-elevated: #1c2128;
+  --gh-border: #30363d;
+  --gh-text: #e6edf3;
+  --gh-muted: #8b949e;
+  --gh-green: #3fb950;
+  --gh-green-soft: rgb(63 185 80 / 16%);
+  --gh-red: #f85149;
+  --gh-red-soft: rgb(248 81 73 / 15%);
+  --gh-prose: #f43f5e;
+  --gh-prose-soft: rgb(244 63 94 / 15%);
+  --gh-att: #0ea5e9;
+  --gh-att-soft: rgb(14 165 233 / 15%);
+  --gh-judge: #f59e0b;
+  --gh-judge-soft: rgb(245 158 11 / 16%);
+
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto 2.5rem;
+  overflow: hidden;
+  border: 1px solid var(--gh-border);
+  border-radius: 12px;
+  background: var(--gh-bg);
+  color: var(--gh-text);
+  font-family: var(--ifm-font-family-base);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 45%),
+    0 0 0 1px rgb(255 255 255 / 4%) inset;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.95rem 1.25rem;
+  border-bottom: 1px solid var(--gh-border);
+  background: var(--gh-surface);
+}
+
+.prHeading {
+  min-width: 0;
+}
+
+.prTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+
+.prTitle {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--gh-text);
+}
+
+.prNumber {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.92rem;
+  color: var(--gh-muted);
+}
+
+.prMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--gh-muted);
+}
+
+.openBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: #238636;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.branch {
+  padding: 0.08rem 0.45rem;
+  border-radius: 6px;
+  background: rgb(56 139 253 / 15%);
+  color: #79c0ff;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.76rem;
+}
+
+.diffPlus {
+  color: var(--gh-green);
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 600;
+}
+
+.diffMinus {
+  color: var(--gh-red);
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 600;
+}
+
+.controls {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.ctrlBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.9rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--gh-border);
+  border-radius: 6px;
+  background: var(--gh-elevated);
+  color: var(--gh-text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.ctrlBtn:hover,
+.ctrlBtn:focus-visible {
+  border-color: #8b949e;
+  background: #262c36;
+  outline: none;
+}
+
+.stepBar {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.6rem 1.25rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--gh-border);
+  background: rgb(22 27 34 / 65%);
+}
+
+.stepPill {
+  flex: 1 0 auto;
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.32rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gh-muted);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.stepPill:hover {
+  color: var(--gh-text);
+  background: rgb(255 255 255 / 5%);
+}
+
+.stepPillDone {
+  color: var(--gh-text);
+}
+
+.stepPillActive {
+  color: var(--gh-text);
+  border-color: var(--pill-accent, var(--gh-att));
+  background: var(--pill-bg, var(--gh-att-soft));
+}
+
+.stepDot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentcolor;
+  opacity: 0.55;
+}
+
+.stepPillActive .stepDot {
+  opacity: 1;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.05rem 1.25rem 1.2rem;
+}
+
+.intakeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  align-items: center;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--gh-border);
+  border-radius: 8px;
+  background: var(--gh-surface);
+  font-size: 0.8rem;
+}
+
+.intakeTag {
+  padding: 0.1rem 0.48rem;
+  border-radius: 5px;
+  background: rgb(163 113 247 / 18%);
+  color: #d2a8ff;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.intakeCheck {
+  color: var(--gh-green);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.76rem;
+}
+
+.intakeCase {
+  margin-left: auto;
+  color: var(--gh-muted);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.76rem;
+}
+
+.diffCard {
+  overflow: hidden;
+  border: 1px solid var(--gh-border);
+  border-radius: 8px;
+  background: var(--gh-surface);
+  animation: reveal 260ms ease both;
+}
+
+.diffHeader {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.8rem;
+  border-bottom: 1px solid var(--gh-border);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.76rem;
+}
+
+.diffPath {
+  color: var(--gh-text);
+  font-weight: 600;
+}
+
+.preflightBadge {
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  background: var(--gh-green-soft);
+  color: var(--gh-green);
+  font-size: 0.72rem;
+}
+
+.diffCode {
+  margin: 0;
+  padding: 0.35rem 0;
+  overflow-x: auto;
+  background: var(--gh-bg);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.77rem;
+  line-height: 1.55;
+}
+
+.diffLine {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0 0.8rem;
+  white-space: pre;
+}
+
+.diffLineAdded {
+  background: rgb(46 160 67 / 13%);
+}
+
+.diffLineFlagged {
+  background: var(--gh-prose-soft);
+  box-shadow: 3px 0 0 var(--gh-prose) inset;
+}
+
+.diffLineResolved {
+  background: var(--gh-green-soft);
+  box-shadow: 3px 0 0 var(--gh-green) inset;
+}
+
+.lineNo {
+  flex: 0 0 2.2rem;
+  color: var(--gh-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.threadGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--gh-border);
+  border-radius: 8px;
+  background: var(--gh-surface);
+  animation: reveal 280ms ease both;
+}
+
+.threadResolved {
+  border-color: rgb(63 185 80 / 45%);
+}
+
+.threadHeader {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--gh-border);
+  background: var(--gh-elevated);
+  font-size: 0.76rem;
+}
+
+.claimCode {
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 700;
+  color: var(--gh-text);
+}
+
+.anchor {
+  color: var(--gh-muted);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.72rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.badgeBlocker {
+  background: var(--gh-prose-soft);
+  color: #fda4af;
+}
+
+.badgeWarning {
+  background: var(--gh-judge-soft);
+  color: #fcd34d;
+}
+
+.badgeResolved {
+  background: var(--gh-green-soft);
+  color: var(--gh-green);
+}
+
+.badgeOpen {
+  background: var(--gh-att-soft);
+  color: #7dd3fc;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+}
+
+.msg {
+  padding-left: 0.65rem;
+  border-left: 2px solid var(--role-color, var(--gh-border));
+  animation: reveal 260ms ease both;
+}
+
+.msgMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+  margin-bottom: 0.2rem;
+  font-size: 0.74rem;
+}
+
+.roleName {
+  font-weight: 700;
+  color: var(--role-color, var(--gh-text));
+}
+
+.engine {
+  padding: 0.04rem 0.38rem;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 7%);
+  color: var(--gh-muted);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.68rem;
+}
+
+.statusChip {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--gh-text);
+}
+
+.msgText {
+  margin: 0;
+  color: var(--gh-text);
+  font-size: 0.81rem;
+}
+
+.quote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin-top: 0.35rem;
+  padding: 0.32rem 0.5rem;
+  border: 1px solid rgb(14 165 233 / 28%);
+  border-radius: 5px;
+  background: rgb(14 165 233 / 8%);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.71rem;
+  color: #bae6fd;
+}
+
+.quoteVerified {
+  color: var(--gh-green);
+  font-weight: 700;
+}
+
+.judgeCard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.8rem;
+  align-items: center;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgb(245 158 11 / 42%);
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--gh-judge-soft), rgb(22 27 34 / 92%) 55%);
+  animation: reveal 280ms ease both;
+}
+
+.judgeLabel {
+  color: var(--gh-judge);
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+
+.judgeText {
+  margin: 0;
+  color: var(--gh-text);
+  font-size: 0.81rem;
+}
+
+.verdictCard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid rgb(63 185 80 / 50%);
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--gh-green-soft), rgb(22 27 34 / 96%) 60%);
+  animation: reveal 300ms ease both;
+}
+
+.verdictLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.verdictTitle {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  color: var(--gh-green);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.verdictReason {
+  color: var(--gh-muted);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.73rem;
+}
+
+.verdictPill {
+  padding: 0.25rem 0.7rem;
+  border: 1px solid rgb(63 185 80 / 55%);
+  border-radius: 999px;
+  background: rgb(35 134 54 / 35%);
+  color: #a7f3d0;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.progressTrack {
+  height: 2px;
+  background: rgb(255 255 255 / 6%);
+}
+
+.progressFill {
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--gh-prose),
+    var(--gh-att),
+    var(--gh-judge),
+    var(--gh-green)
+  );
+  transition: width 260ms ease;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media screen and (max-width: 760px) {
+  .threadGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .intakeCase {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diffCard,
+  .thread,
+  .msg,
+  .judgeCard,
+  .verdictCard {
+    animation: none;
+  }
+
+  .progressFill,
+  .stepPill,
+  .ctrlBtn {
+    transition: none;
+  }
+}
