@@ -293,6 +293,26 @@ export class GitHubService {
     }
   }
 
+  async postUnconfiguredNotice(
+    pullRequest: { repo: string; prNumber: number; installationId: bigint },
+    body: string
+  ): Promise<void> {
+    const octokit = this.installations.createUnlisted(pullRequest.installationId);
+    const marker = '<!-- merge-verdict:unconfigured -->';
+    const { owner, repo, pull_number: issue_number } = pullRequestParameters(pullRequest);
+
+    try {
+      await octokit.rest.issues.createComment({
+        owner,
+        repo,
+        issue_number,
+        body: buildBody(body, marker),
+      });
+    } catch (error) {
+      throw toVerdictError('post unconfigured notice', error);
+    }
+  }
+
   async readComments(pullRequest: PullRequestRef): Promise<PullRequestComments> {
     const octokit = this.installations.for(pullRequest.installationId);
     const { owner, repo: name, pull_number: number } = pullRequestParameters(pullRequest);

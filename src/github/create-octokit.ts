@@ -20,8 +20,14 @@ const isPrivateKey = (value: string): boolean => {
 const fetchWithTimeout = (url: string, init: RequestInit): Promise<Response> =>
   globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
 
+const isSafeInstallationId = (id: string): boolean =>
+  /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id));
+
 export class GitHubInstallations {
-  constructor(private readonly octokits: ReadonlyMap<bigint, Octokit>) {}
+  constructor(
+    private readonly octokits: ReadonlyMap<bigint, Octokit>,
+    private readonly createFor: (installationId: string) => Octokit
+  ) {}
 
   has(installationId: bigint): boolean {
     return this.octokits.has(installationId);
@@ -39,6 +45,17 @@ export class GitHubInstallations {
     }
 
     return octokit;
+  }
+
+  /** Ephemeral client for sending an unconfigured notice only; never stored in `octokits`. */
+  createUnlisted(installationId: bigint): Octokit {
+    const id = String(installationId);
+
+    if (!isSafeInstallationId(id)) {
+      throw new Error(`installation ${installationId} is not a valid positive integer`);
+    }
+
+    return this.createFor(id);
   }
 }
 
@@ -60,7 +77,7 @@ export const createOctokit = (env: NodeJS.ProcessEnv): GitHubInstallations => {
 
   const installationIds = [...new Set(installationList.split(',').map((id) => id.trim()))];
 
-  if (!installationIds.every((id) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))) {
+  if (!installationIds.every(isSafeInstallationId)) {
     throw new Error(
       'GITHUB_APP_INSTALLATION_ID must be one or more comma-separated positive integers'
     );
@@ -77,5 +94,8 @@ export const createOctokit = (env: NodeJS.ProcessEnv): GitHubInstallations => {
       },
     });
 
-  return new GitHubInstallations(new Map(installationIds.map((id) => [BigInt(id), createFor(id)])));
+  return new GitHubInstallations(
+    new Map(installationIds.map((id) => [BigInt(id), createFor(id)])),
+    createFor
+  );
 };

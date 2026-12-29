@@ -75,6 +75,8 @@ type Unchecked = { [field: string]: Unchecked } | null | undefined;
 
 class InstallationDto {
   @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   id: number;
 }
 

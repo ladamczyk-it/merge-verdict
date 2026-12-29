@@ -144,3 +144,33 @@ describe('every request of a longer exchange', () => {
     expect(installationsSince(0)).toStrictEqual(['789']);
   });
 });
+
+describe('postUnconfiguredNotice', () => {
+  it('posts using an ephemeral client without adding the installation to the allowlist', async () => {
+    await service.postUnconfiguredNotice(
+      { repo: reviewCase.repo, prNumber: reviewCase.prNumber, installationId: 999n },
+      'Not configured.'
+    );
+
+    expect(installationsSince(0)).toStrictEqual(['999']);
+    expect(github.mainThread).toHaveLength(1);
+    expect(github.mainThread[0].body).toBe(
+      'Not configured.\n\n<!-- merge-verdict:unconfigured -->'
+    );
+    expect(service.isListedInstallation(999n)).toBe(false);
+    await expect(
+      service.postOpener({ ...reviewCase, installationId: 999n }, 'Should fail.')
+    ).rejects.toThrow('installation 999 is not listed in GITHUB_APP_INSTALLATION_ID');
+  });
+
+  it('rejects a non-positive installation id before any request', async () => {
+    await expect(
+      service.postUnconfiguredNotice(
+        { repo: reviewCase.repo, prNumber: reviewCase.prNumber, installationId: 0n },
+        'Not configured.'
+      )
+    ).rejects.toThrow('installation 0 is not a valid positive integer');
+    expect(github.requests).toStrictEqual([]);
+    expect(github.tokenRequests).toStrictEqual([]);
+  });
+});

@@ -242,6 +242,16 @@ export function openerText(caseId: number): string {
   return `Case ${caseId} has been registered. The court will begin the hearing shortly.`;
 }
 
+const unconfiguredDocsUrl =
+  'https://github.com/ladamczyk-it/merge-verdict/blob/master/docs/install.md';
+
+export function unconfiguredText(): string {
+  return [
+    'This Merge Verdict app is not configured to work with this user or organization.',
+    `Follow the docs to set up your own GitHub App: ${unconfiguredDocsUrl}`,
+  ].join('\n\n');
+}
+
 export function noticeText(caseId: number, reason: string): string {
   return `Case ${caseId} could not be reviewed: ${reason}`;
 }

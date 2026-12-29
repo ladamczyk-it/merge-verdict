@@ -1,6 +1,6 @@
 # One public App and one server for several installations
 
-The court reviews pull requests of several organizations. A private GitHub App can be installed only on the account that owns it, so the App is public and one server handles all its installations. Anyone can install a public App, and GitHub signs their events with our secret too, so the list of installation ids in `GITHUB_APP_INSTALLATION_ID` is a security boundary: other events are ignored, and a case whose installation was taken off the list fails for good.
+The court reviews pull requests of several organizations. A private GitHub App can be installed only on the account that owns it, so the App is public and one server handles all its installations. Anyone can install a public App, and GitHub signs their events with our secret too, so the list of installation ids in `GITHUB_APP_INSTALLATION_ID` is a security boundary: unlisted installations never open a case, clone code, or run an AI CLI (they may only receive a single unconfigured notice comment on PR open/reopen/ready-for-review pointing to the setup docs), and a case whose installation was taken off the list fails for good.
 
 ## Considered Options
 

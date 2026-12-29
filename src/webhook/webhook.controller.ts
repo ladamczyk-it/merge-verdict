@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { openerText } from '#src/verdict/comments.js';
+import { openerText, unconfiguredText } from '#src/verdict/comments.js';
 import { DocketService } from '#src/verdict/docket.service.js';
 import { GitHubService } from '#src/github/github.service.js';
 import { VerdictQueue } from '#src/queue/verdict-queue.js';
@@ -18,6 +18,8 @@ import { VerdictQueue } from '#src/queue/verdict-queue.js';
 import { GitHubSignatureGuard } from './github-signature.guard.js';
 import { readInstallationId, readPullRequestEvent } from './pull-request-event.dto.js';
 import { parseTargetEvents } from './target-events.js';
+
+const unconfiguredNoticeActions = new Set(['opened', 'reopened', 'ready_for_review']);
 
 @Controller('webhooks/github')
 export class WebhookController {
@@ -46,6 +48,10 @@ export class WebhookController {
     const installationId = await readInstallationId(body);
 
     if (installationId === undefined || !this.github.isListedInstallation(installationId)) {
+      if (installationId !== undefined && event === 'pull_request') {
+        await this.notifyUnconfiguredInstallation(body, installationId);
+      }
+
       return { ignored: "the event is not from Merge Verdict's installation" };
     }
 
@@ -108,6 +114,35 @@ export class WebhookController {
     }
 
     return answer;
+  }
+
+  private async notifyUnconfiguredInstallation(
+    body: unknown,
+    installationId: bigint
+  ): Promise<void> {
+    const pullRequest = await readPullRequestEvent(body).catch(() => undefined);
+
+    if (
+      !pullRequest ||
+      !unconfiguredNoticeActions.has(pullRequest.action) ||
+      pullRequest.isDraft ||
+      pullRequest.authorType === 'Bot'
+    ) {
+      return;
+    }
+
+    const { repo, prNumber } = pullRequest;
+
+    try {
+      await this.github.postUnconfiguredNotice(
+        { repo, prNumber, installationId },
+        unconfiguredText()
+      );
+    } catch (error) {
+      this.logger.warn(
+        `${repo}#${prNumber}: failed to post unconfigured notice for installation ${installationId}: ${(error as Error).message}`
+      );
+    }
   }
 
   private async postSessionOpener(reviewCase: {

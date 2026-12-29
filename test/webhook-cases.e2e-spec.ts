@@ -241,7 +241,7 @@ describe('with two listed installations', () => {
   });
 
   // One app for all three events: afterEach restores the list, so a second test would not see it.
-  it('opens a case for each listed one, and ignores another before any request', async () => {
+  it('opens a case for each listed one, and posts an unconfigured notice for another without a case', async () => {
     const refused = await deliver(eventOf(999));
     await settle();
 
@@ -250,8 +250,15 @@ describe('with two listed installations', () => {
       ignored: "the event is not from Merge Verdict's installation",
     });
     await expect(cases()).resolves.toStrictEqual([]);
-    expect(github.requests).toStrictEqual([]);
-    expect(github.tokenRequests).toStrictEqual([]);
+    expect(github.requests.map(({ path }) => path)).toStrictEqual([
+      `/repos/${repo}/issues/7/comments`,
+    ]);
+    expect(github.installationsUsed()).toStrictEqual(['999']);
+    expect(github.mainThread).toHaveLength(1);
+    expect(github.mainThread[0].body).toBe(
+      'This Merge Verdict app is not configured to work with this user or organization.\n\nFollow the docs to set up your own GitHub App: https://github.com/ladamczyk-it/merge-verdict/blob/master/docs/install.md\n\n<!-- merge-verdict:unconfigured -->'
+    );
+    const afterRefused = github.requests.length;
 
     const first = await deliver(eventOf(789));
     await settle();
@@ -259,11 +266,11 @@ describe('with two listed installations', () => {
     const [ofFirst] = await cases();
     expect(first.body).toStrictEqual({ caseId: ofFirst.id });
     expect(ofFirst.installationId).toBe(789n);
-    expect(github.requests.map(({ path }) => path)).toStrictEqual([
+    expect(github.requests.slice(afterRefused).map(({ path }) => path)).toStrictEqual([
       `/repos/${repo}/collaborators/octocat/permission`,
       `/repos/${repo}/issues/7/comments`,
     ]);
-    expect(github.installationsUsed()).toStrictEqual(['789', '789']);
+    expect(github.installationsUsed().slice(afterRefused)).toStrictEqual(['789', '789']);
     const start = github.requests.length;
 
     const second = await deliver(eventOf(456, { number: 8 }));
@@ -273,6 +280,42 @@ describe('with two listed installations', () => {
     expect(second.body).toStrictEqual({ caseId: ofSecond.id });
     expect(ofSecond.installationId).toBe(456n);
     expect(github.installationsUsed().slice(start)).toStrictEqual(['456', '456']);
+  });
+
+  it.each([
+    ['synchronize', { action: 'synchronize' }],
+    ['draft', { pullRequest: { draft: true } }],
+    ['bot', { pullRequest: { user: { login: 'dependabot[bot]', type: 'Bot' } } }],
+  ])('does not notify an unlisted installation on a %s pull request', async (_case, overrides) => {
+    const response = await deliver({
+      ...event(overrides),
+      installation: { id: 999 },
+    });
+    await settle();
+
+    expect(response.status).toBe(202);
+    expect(response.body).toStrictEqual({
+      ignored: "the event is not from Merge Verdict's installation",
+    });
+    await expect(cases()).resolves.toStrictEqual([]);
+    expect(github.requests).toStrictEqual([]);
+    expect(github.tokenRequests).toStrictEqual([]);
+  });
+
+  it('still answers 202 gracefully when posting the unconfigured notice fails', async () => {
+    github.refuse(500);
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    const response = await deliver(eventOf(999));
+    await settle();
+
+    expect(response.status).toBe(202);
+    expect(response.body).toStrictEqual({
+      ignored: "the event is not from Merge Verdict's installation",
+    });
+    await expect(cases()).resolves.toStrictEqual([]);
+    expect(github.mainThread).toStrictEqual([]);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('unconfigured notice'));
   });
 });
 
