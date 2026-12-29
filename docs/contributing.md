@@ -28,10 +28,10 @@ Useful extras:
 
 ## Release model
 
-Merge Verdict uses **Option A** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)):
+Merge Verdict uses **Option B** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)):
 
-- **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/merge-verdict`, paired with a GitHub Release.
-- **Deployment**: Users clone the repo for `docker-compose.yml`, `verdict.config.yaml`, `skills/`, and the `docker/` security overrides, then pull the pinned image with `docker compose pull && docker compose up -d`.
+- **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/merge-verdict`, paired with a GitHub Release that attaches `docker-compose.yml` and `.env.example`.
+- **Deployment**: Users download those two files (no `git clone` needed), fill `.env`, and run `docker compose pull && docker compose up -d`. Default `verdict.config.yaml`, `skills/`, and `docker/` CLI lockdown templates are baked into the image; users can still bind-mount their own config or skills.
 - **Versioning**: `MERGE_VERDICT_VERSION` in [docker-compose.yml](../docker-compose.yml) defaults to the `package.json` version and is kept in sync automatically by the npm `version` lifecycle hook (`scripts/sync-compose-version.mjs`) and `./scripts/release.sh`. Set `MERGE_VERDICT_VERSION` in `.env` only to override it.
 
 ## How to cut a release
@@ -63,7 +63,7 @@ git push --follow-tags
 
 1. Builds and pushes `ghcr.io/ladamczyk-it/merge-verdict` for `linux/amd64` and `linux/arm64` via Buildx + QEMU.
 2. Tags the image with the full semver (`0.1.0`), `major.minor` (`0.1`), and `latest` (for non-prerelease tags).
-3. Creates a GitHub Release with auto-generated release notes.
+3. Creates a GitHub Release with auto-generated release notes and attaches `docker-compose.yml` and `.env.example`.
 
 ### Manual steps (without the script)
 

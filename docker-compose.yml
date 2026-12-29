@@ -1,7 +1,6 @@
 services:
   merge-verdict:
     image: ghcr.io/ladamczyk-it/merge-verdict:${MERGE_VERDICT_VERSION:-0.2.0}
-    build: .
     restart: unless-stopped
     init: true
     env_file: .env
@@ -9,16 +8,13 @@ services:
       - 127.0.0.1:${PORT:-3000}:${PORT:-3000}
     volumes:
       - ./data:/data
-      - ./verdict.config.yaml:/app/verdict.config.yaml:ro
-      - ./skills:/app/skills:ro
+      # Optional: override the default config or role skills baked into the image.
+      # - ./verdict.config.yaml:/app/verdict.config.yaml:ro
+      # - ./skills:/app/skills:ro
       # The container's own CLI folders and logins, apart from the host's.
       # Writable, because the CLIs refresh their tokens.
       - ./data/claude:/home/node/.claude
       - ./data/agy:/home/node/.gemini/antigravity-cli
-      # The repo's settings over those in both login folders, so none of their allow rules apply.
-      - ./docker/claude-settings.json:/home/node/.claude/settings.json:ro
-      - ./docker/empty.md:/home/node/.claude/CLAUDE.md:ro
-      - ./docker/agy-settings.json:/home/node/.gemini/antigravity-cli/settings.json:ro
       # agy is not on npm, so the host's binary is used.
       - ~/.local/bin/agy:/usr/local/bin/agy:ro
     tmpfs:

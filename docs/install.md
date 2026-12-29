@@ -40,13 +40,17 @@ Merge Verdict authenticates strictly as a GitHub App so it posts as `<app-name>[
 > [!TIP]
 > On every reviewed repository, enable **Dismiss stale pull request approvals when new commits are pushed** under branch protection rules. Merge Verdict does not manually withdraw an earlier approval when new commits arrive.
 
-## 2. Clone the repo and configure `.env`
+## 2. Download Compose files and configure `.env`
+
+No `git clone` is required for standard deployments—each GitHub Release attaches `docker-compose.yml` and `.env.example`:
 
 ```bash
-git clone <repo-url> merge-verdict
-cd merge-verdict
-cp .env.example .env
+mkdir -p merge-verdict && cd merge-verdict
+curl -fsSLO https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/docker-compose.yml
+curl -fsSL https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/.env.example -o .env
 ```
+
+Default `verdict.config.yaml` and `skills/` are baked into the image. To customize them, download or create your own copies and uncomment the optional volume mounts in `docker-compose.yml`.
 
 Edit `.env` and fill in your GitHub App credentials while keeping the container values:
 
@@ -76,10 +80,6 @@ Create these directories and placeholder files **before** starting Docker. If Do
   umask 077
   mkdir -p data/claude/{plugins,backups,projects,sessions,session-env,file-history}
   mkdir -p data/agy/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}
-  touch -a data/claude/CLAUDE.md
-  for f in data/claude/settings.json data/agy/settings.json; do
-    [ -e "$f" ] || echo '{}' > "$f"
-  done
 )
 ```
 
@@ -129,7 +129,7 @@ Expect `Signed in`.
 
 ## 5. Pull and start the service
 
-Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict` (currently `0.1.0`; see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
+Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict` (see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
 
 If the GHCR package is **private**, log in once with a GitHub token that has `read:packages`:
 
@@ -144,7 +144,7 @@ docker compose pull
 docker compose up -d
 ```
 
-To build from local source instead (e.g., for a custom host UID/GID or unreleased changes), run `docker compose up -d --build`.
+To build from local source instead (e.g., for a custom host UID/GID or unreleased changes), clone the repo and run `docker build -t ghcr.io/ladamczyk-it/merge-verdict:0.2.0 .`.
 
 Startup automatically applies pending SQLite migrations (`node build/src/prisma/migrate.js`) to create/update `/data/merge-verdict.db`.
 

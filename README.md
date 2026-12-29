@@ -20,31 +20,31 @@ Automated GitHub pull request reviews run as a debate between three AI roles: a 
 Prerequisites: a Linux host with Docker Compose, a Claude subscription, `agy` at `~/.local/bin/agy`, and a [GitHub App](docs/install.md#1-create-and-install-the-github-app) (Pull requests + Contents read/write, subscribed to **Pull request**).
 
 ```bash
-# 1. Configure secrets (see docs/install.md for GitHub App setup)
-cp .env.example .env
+# 1. Download Compose files from the latest GitHub Release (no git clone needed)
+mkdir -p merge-verdict && cd merge-verdict
+curl -fsSLO https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/docker-compose.yml
+curl -fsSL https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/.env.example -o .env
 
-# 2. Create mount points so Docker does not create them as root
+# 2. Fill in secrets in .env (see docs/install.md for GitHub App setup)
+
+# 3. Create mount points so Docker does not create them as root
 (
   umask 077
   mkdir -p data/claude/{plugins,backups,projects,sessions,session-env,file-history}
   mkdir -p data/agy/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}
-  touch -a data/claude/CLAUDE.md
-  for f in data/claude/settings.json data/agy/settings.json; do
-    [ -e "$f" ] || echo '{}' > "$f"
-  done
 )
 
-# 3. Log both CLIs in inside the container (open printed URL, paste code back)
+# 4. Log both CLIs in inside the container (open printed URL, paste code back)
 docker compose run --rm merge-verdict claude auth login
 docker compose run --rm merge-verdict agy login --no-browser
 
-# 4. Pull the prebuilt image (amd64 / arm64), start, and check health
+# 5. Pull the prebuilt image (amd64 / arm64), start, and check health
 docker compose pull
 docker compose up -d
 curl -s http://127.0.0.1:3000/health
 ```
 
-If the GHCR package is private, run `docker login ghcr.io` first. Use `docker compose up -d --build` to build locally instead.
+If the GHCR package is private, run `docker login ghcr.io` first. Default `verdict.config.yaml` and `skills/` are baked into the image—uncomment their volume mounts in `docker-compose.yml` to customize them.
 
 Point your GitHub App webhook (`application/json`) to `https://<your-public-host>/webhooks/github`. Expose **only** `/webhooks/github`—the `/cases` routes have no login.
 

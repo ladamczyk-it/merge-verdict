@@ -43,6 +43,12 @@ COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/build ./build
 COPY --from=build --chown=node:node /app/prisma/migrations ./prisma/migrations
 COPY --from=build --chown=node:node /app/package.json ./
+COPY --from=build --chown=node:node /app/verdict.config.yaml ./verdict.config.yaml
+COPY --from=build --chown=node:node /app/skills ./skills
+COPY --chown=root:root docker/claude-settings.json docker/agy-settings.json docker/empty.md ./docker/
+RUN chmod 0555 /app/docker && chmod 0444 /app/docker/*
+COPY --chown=root:root --chmod=0555 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 USER node
 EXPOSE 3000
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["sh", "-c", "node build/src/prisma/migrate.js && exec node build/src/main.js"]
