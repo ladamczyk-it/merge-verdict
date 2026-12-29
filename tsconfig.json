@@ -42,5 +42,5 @@
     // "allowUnreachableCode": true,                     /* Disable error reporting for unreachable code. */                                 /* Skip type checking all .d.ts files. */
   },
   /* oxlint.config.ts imports a file qoq generates on its first run. */
-  "exclude": ["node_modules", "build", "oxlint.config.ts"]
+  "exclude": ["node_modules", "build", "oxlint.config.ts", "website"]
 }

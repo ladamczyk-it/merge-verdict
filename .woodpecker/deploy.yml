@@ -1,0 +1,51 @@
+# Builds Merge Verdict's Docs site and replaces the vhost root nginx serves, ~/artifacts/merge-verdict.
+# Kept outside cli-template sync (.templateignore) because Merge Verdict does not emit stats.db charts.
+# Runs on pushes to the default branch, including docs.yml's `docs: sync` commit; tags only regenerate docs.
+when:
+  - event: push
+    branch: ${CI_REPO_DEFAULT_BRANCH}
+  - event: manual
+
+# Full history: the sitemap's <lastmod> and each doc's "last updated" read the page's last commit date.
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      partial: false
+      depth: 0
+
+steps:
+  # Holds only the Verdaccio token. Lifecycle scripts stay off, so no package code runs beside it.
+  - name: install
+    image: node:24
+    environment:
+      VERDACCIO_CI_TOKEN:
+        from_secret: verdaccio_ci_token
+    commands:
+      - npm ci --prefix website --ignore-scripts
+
+  # Holds no secret: the Docusaurus build loads the installed packages' code.
+  - name: build
+    image: node:24
+    commands:
+      - npm run build --prefix website
+
+  # Holds no secret and runs only find and cp: the one step that sees the served root.
+  - name: deploy
+    image: node:24
+    commands:
+      - find /usr/build -mindepth 1 -delete
+      - cp -r website/build/. /usr/build/
+    volumes:
+      - /home/joke/artifacts/${CI_REPO_NAME}:/usr/build
+
+  # Holds no secret and notifies IndexNow after deploy so crawlers hit live pages and <key>.txt.
+  - name: indexnow
+    image: node:24
+    when:
+      - event: push
+        branch: ${CI_REPO_DEFAULT_BRANCH}
+    commands:
+      - npm run --prefix website indexnow -- --ci-diff --build-dir build --socket /run/indexnow/indexnow.sock
+    volumes:
+      - /run/indexnow:/run/indexnow
