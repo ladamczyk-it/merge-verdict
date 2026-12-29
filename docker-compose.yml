@@ -1,6 +1,6 @@
 services:
-  pr-council:
-    image: ghcr.io/ladamczyk-it/pr-council:${PR_COUNCIL_VERSION:-0.2.0}
+  merge-verdict:
+    image: ghcr.io/ladamczyk-it/merge-verdict:${MERGE_VERDICT_VERSION:-0.2.0}
     build: .
     restart: unless-stopped
     init: true
@@ -9,7 +9,7 @@ services:
       - 127.0.0.1:${PORT:-3000}:${PORT:-3000}
     volumes:
       - ./data:/data
-      - ./council.config.yaml:/app/council.config.yaml:ro
+      - ./verdict.config.yaml:/app/verdict.config.yaml:ro
       - ./skills:/app/skills:ro
       # The container's own CLI folders and logins, apart from the host's.
       # Writable, because the CLIs refresh their tokens.
@@ -22,7 +22,7 @@ services:
       # agy is not on npm, so the host's binary is used.
       - ~/.local/bin/agy:/usr/local/bin/agy:ro
     tmpfs:
-      - /tmp/pr-council:uid=1000,gid=1000,mode=700
+      - /tmp/merge-verdict:uid=1000,gid=1000,mode=700
       - /home/node/.gemini:uid=1000,gid=1000,mode=700
       # Empty at every start, so nothing in them passes from one container to the next.
       - /home/node/.claude/plugins:uid=1000,gid=1000,mode=700

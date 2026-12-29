@@ -6,7 +6,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
 import { stderr } from '../../test/helpers/stableStderr.js';
 
 let github: ReturnType<typeof fakeGitHub>;
@@ -21,7 +21,7 @@ afterEach(() => {
   github.restore();
 });
 
-const read = () => service.readPullRequestState(councilCase);
+const read = () => service.readPullRequestState(reviewCase);
 const json = { headers: { 'content-type': 'application/json' } };
 
 describe('readPullRequestState', () => {

@@ -88,7 +88,7 @@ describe('GET /cases/:id', () => {
       followUpStatus: null,
       isFixOnly: false,
       isExistingThread: false,
-      isCouncilThread: true,
+      isCourtThread: true,
       sourceCommentUrl: null,
       createdAt: serialisedCreatedAt,
       updatedAt: serialisedCreatedAt,

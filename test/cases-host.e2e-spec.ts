@@ -4,7 +4,7 @@ import { jest } from '@jest/globals';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import request from 'supertest';
 
-import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { sign } from './helpers/fakeGitHub.js';

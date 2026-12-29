@@ -6,25 +6,25 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 
 import { RetrySweeperService } from './retry-sweeper.service.js';
 
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
-import type { DocketService } from '#src/council/docket.service.js';
-import type { CouncilQueue } from '#src/queue/council-queue.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import type { DocketService } from '#src/verdict/docket.service.js';
+import type { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 let dueCaseIds: ReturnType<typeof jest.fn<DocketService['dueCaseIds']>>;
-let enqueue: ReturnType<typeof jest.fn<CouncilQueue['enqueue']>>;
+let enqueue: ReturnType<typeof jest.fn<VerdictQueue['enqueue']>>;
 let schedulerRegistry: SchedulerRegistry;
 
 const sweeper = (pollCron = '0 0 3 * * *') =>
   new RetrySweeperService(
     { dueCaseIds } as unknown as DocketService,
-    { enqueue } as unknown as CouncilQueue,
-    { retry: { poll_cron: pollCron } } as CouncilConfig,
+    { enqueue } as unknown as VerdictQueue,
+    { retry: { poll_cron: pollCron } } as VerdictConfig,
     schedulerRegistry
   );
 
 beforeEach(() => {
   dueCaseIds = jest.fn<DocketService['dueCaseIds']>().mockResolvedValue([3, 5, 8]);
-  enqueue = jest.fn<CouncilQueue['enqueue']>();
+  enqueue = jest.fn<VerdictQueue['enqueue']>();
   schedulerRegistry = new SchedulerRegistry();
 });
 

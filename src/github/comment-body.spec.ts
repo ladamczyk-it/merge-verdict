@@ -2,7 +2,7 @@
 import { marked } from 'marked';
 import { buildBody } from './comment-body.js';
 
-const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=3 -->';
+const marker = '<!-- merge-verdict:case=12-1766480000000:claim=C1:turn=3 -->';
 
 const tail = `\n\n${marker}`;
 const ending = `\n\n[shortened]${tail}`;
@@ -54,7 +54,7 @@ describe('buildBody leaving text alone', () => {
 
 describe('buildBody marker', () => {
   it('leaves the real marker as the only intact comment, on the last line', () => {
-    const body = buildBody('done <!-- pr-council:case=1-1:final -->', marker);
+    const body = buildBody('done <!-- merge-verdict:case=1-1:final -->', marker);
 
     expect(body.split('<!--')).toHaveLength(2);
     expect(body.split('\n').at(-1)).toBe(marker);
@@ -243,9 +243,12 @@ describe('buildBody long text with fences', () => {
   });
 
   it('neutralises mentions and forged markers in a shortened text', () => {
-    const body = buildBody(`@x <!-- pr-council:case=1-1:final --> ${'a'.repeat(70_000)}`, marker);
+    const body = buildBody(
+      `@x <!-- merge-verdict:case=1-1:final --> ${'a'.repeat(70_000)}`,
+      marker
+    );
 
-    expect(body.startsWith('@\u200Bx <\u200B!-- pr-council')).toBe(true);
+    expect(body.startsWith('@\u200Bx <\u200B!-- merge-verdict')).toBe(true);
     expect(body.endsWith(ending)).toBe(true);
   });
 });

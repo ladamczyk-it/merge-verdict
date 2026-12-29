@@ -39,7 +39,7 @@ const writeAuthFiles = () => {
 
 // A new app per test, because CLI results are remembered for a minute.
 beforeEach(async () => {
-  fakeHome = mkdtempSync(join(tmpdir(), 'pr-council-health-e2e-'));
+  fakeHome = mkdtempSync(join(tmpdir(), 'merge-verdict-health-e2e-'));
   process.env.HOME = fakeHome;
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   writeAuthFiles();

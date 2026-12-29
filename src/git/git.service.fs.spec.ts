@@ -5,9 +5,9 @@ import { Logger } from '@nestjs/common';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
-// Nothing here reaches the disk: /tmp/pr-council is shared with a running dev server.
+// Nothing here reaches the disk: /tmp/merge-verdict is shared with a running dev server.
 const fs = {
   mkdir: jest.fn<() => Promise<void>>(),
   lstat: jest.fn<() => Promise<Stats>>(),
@@ -21,7 +21,7 @@ const actual = await import('node:fs/promises');
 jest.unstable_mockModule('node:fs/promises', () => ({ ...actual, ...fs }));
 const { GitService } = await import('./git.service.js');
 
-const service = new GitService({} as CouncilConfig);
+const service = new GitService({} as VerdictConfig);
 const ownUid = process.getuid?.() ?? 0;
 
 const rootStats = ({ isFolder = true, uid = ownUid, mode = 0o700 } = {}): Stats =>
@@ -50,7 +50,7 @@ describe('GitService file system', () => {
   it.each([
     ['is a symlink', { isFolder: false }],
     ['belongs to another user', { uid: ownUid + 1 }],
-  ])('refuses for good a /tmp/pr-council that %s', async (_name, stats) => {
+  ])('refuses for good a /tmp/merge-verdict that %s', async (_name, stats) => {
     fs.lstat.mockResolvedValue(rootStats(stats));
 
     const error = await checkout();
@@ -63,16 +63,16 @@ describe('GitService file system', () => {
     expect(fs.mkdtemp).not.toHaveBeenCalled();
   });
 
-  it('sets a wider mode of its own /tmp/pr-council to 0700', async () => {
+  it('sets a wider mode of its own /tmp/merge-verdict to 0700', async () => {
     fs.lstat.mockResolvedValue(rootStats({ mode: 0o755 }));
 
     await checkout();
 
-    expect(fs.chmod.mock.calls).toStrictEqual([['/tmp/pr-council', 0o700]]);
+    expect(fs.chmod.mock.calls).toStrictEqual([['/tmp/merge-verdict', 0o700]]);
     expect(fs.readdir).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the mode of a /tmp/pr-council that already has 0700', async () => {
+  it('leaves the mode of a /tmp/merge-verdict that already has 0700', async () => {
     await checkout();
 
     expect(fs.chmod).not.toHaveBeenCalled();
@@ -94,16 +94,16 @@ describe('GitService file system', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     fs.rm.mockRejectedValue(new Error('EBUSY: resource busy'));
 
-    await expect(service.remove('/tmp/pr-council/case-900000004-x')).resolves.toBeUndefined();
+    await expect(service.remove('/tmp/merge-verdict/case-900000004-x')).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
-  it('keeps a child of /tmp/pr-council that is not named case-* and warns', async () => {
+  it('keeps a child of /tmp/merge-verdict that is not named case-* and warns', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
-    await expect(service.remove('/tmp/pr-council/other')).resolves.toBeUndefined();
+    await expect(service.remove('/tmp/merge-verdict/other')).resolves.toBeUndefined();
 
     expect(fs.rm).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import { CouncilConfig, type RoleConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig, type RoleConfig } from '#src/config/verdict-config.dto.js';
 
 import { repoMcpConfig } from './repo-mcp-config.js';
 import { runCli } from './run-cli.js';
@@ -19,7 +19,7 @@ const toolArguments = (tools: RoleConfig['tools'], clonePath: string): string[] 
 
 @Injectable()
 export class ClaudeAdapter implements RunnerAdapter {
-  constructor(private readonly config: CouncilConfig) {}
+  constructor(private readonly config: VerdictConfig) {}
 
   async run({ role, prompt, schema, clonePath }: RunRequest): Promise<unknown> {
     const { exitCode, output, stderr } = await runCli({

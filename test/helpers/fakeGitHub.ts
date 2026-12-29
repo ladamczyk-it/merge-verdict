@@ -41,7 +41,7 @@ export interface FakeThread extends Partial<Omit<CommentThread, 'id' | 'comments
   comments: FakeComment[];
 }
 
-export const councilCase = {
+export const reviewCase = {
   id: 12,
   createdAt: new Date(1766480000000),
   repo: 'acme/shop',
@@ -125,7 +125,7 @@ export const fakeGitHub = () => {
     /** What the state query answers; `null` is a pull request GitHub doesn't give. */
     pullRequest: {
       isDraft: false,
-      headRefOid: councilCase.headSha,
+      headRefOid: reviewCase.headSha,
       updatedAt: '2026-12-24T10:00:00Z',
     } as { isDraft: boolean; headRefOid: string; updatedAt: string } | null,
     /** Whether the App opened the pull request. */

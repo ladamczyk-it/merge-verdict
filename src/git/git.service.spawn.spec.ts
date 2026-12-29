@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 // Out of file handles, Node returns a child with no pid and no streams, and only emits 'error'.
 const spawn = jest.fn(() => {
@@ -22,7 +22,7 @@ describe('GitService spawn', () => {
   it('is retryable when there is no file handle left to start git with', async () => {
     const service = new GitService({
       diff: { ignore_globs: [], max_diff_bytes: 1000, context_lines: 3 },
-    } as unknown as CouncilConfig);
+    } as unknown as VerdictConfig);
 
     const error = await service
       .diff('/tmp', '1'.repeat(40), '2'.repeat(40))

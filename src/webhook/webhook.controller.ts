@@ -10,10 +10,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { openerText } from '#src/council/comments.js';
-import { DocketService } from '#src/council/docket.service.js';
+import { openerText } from '#src/verdict/comments.js';
+import { DocketService } from '#src/verdict/docket.service.js';
 import { GitHubService } from '#src/github/github.service.js';
-import { CouncilQueue } from '#src/queue/council-queue.js';
+import { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 import { GitHubSignatureGuard } from './github-signature.guard.js';
 import { readInstallationId, readPullRequestEvent } from './pull-request-event.dto.js';
@@ -28,7 +28,7 @@ export class WebhookController {
   constructor(
     private readonly docket: DocketService,
     private readonly github: GitHubService,
-    private readonly queue: CouncilQueue
+    private readonly queue: VerdictQueue
   ) {
     // Read here: at module top level, .env may not be loaded yet.
     this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
@@ -46,7 +46,7 @@ export class WebhookController {
     const installationId = await readInstallationId(body);
 
     if (installationId === undefined || !this.github.isListedInstallation(installationId)) {
-      return { ignored: "the event is not from the council's installation" };
+      return { ignored: "the event is not from Merge Verdict's installation" };
     }
 
     if (event !== 'pull_request') {
@@ -110,7 +110,7 @@ export class WebhookController {
     return answer;
   }
 
-  private async postSessionOpener(councilCase: {
+  private async postSessionOpener(reviewCase: {
     id: number;
     createdAt: Date;
     repo: string;
@@ -118,10 +118,10 @@ export class WebhookController {
     installationId: bigint;
   }): Promise<void> {
     try {
-      await this.github.postOpener(councilCase, openerText(councilCase.id));
+      await this.github.postOpener(reviewCase, openerText(reviewCase.id));
     } catch (error) {
       this.logger.warn(
-        `${councilCase.repo}#${councilCase.prNumber}: failed to post opener for case ${councilCase.id}: ${(error as Error).message}`
+        `${reviewCase.repo}#${reviewCase.prNumber}: failed to post opener for case ${reviewCase.id}: ${(error as Error).message}`
       );
     }
   }

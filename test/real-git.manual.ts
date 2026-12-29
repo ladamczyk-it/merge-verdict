@@ -1,6 +1,6 @@
 // Checks checkout and diff against a real pull request on GitHub, made by make-pr.sh in the
-// `pr-council-test` repository. Needs the network and the App login, so `npm test` leaves it out:
-//   REAL_GIT_REPO=owner/pr-council-test REAL_GIT_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-git.manual.ts$'
+// `merge-verdict-test` repository. Needs the network and the App login, so `npm test` leaves it out:
+//   REAL_GIT_REPO=owner/merge-verdict-test REAL_GIT_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-git.manual.ts$'
 // The three GITHUB_APP_* variables come from .env.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 
 import { parseAndValidate } from '#src/common/validate-dto.js';
-import { CouncilConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import { GitService } from '#src/git/git.service.js';
 import { createOctokit } from '#src/github/create-octokit.js';
 import { GitHubService } from '#src/github/github.service.js';
@@ -72,8 +72,8 @@ describe('real git', () => {
     const repo = required('REAL_GIT_REPO');
     const prNumber = Number(required('REAL_GIT_PR'));
     const config = await parseAndValidate(
-      CouncilConfig,
-      parse(readFileSync('council.config.yaml', 'utf8'))
+      VerdictConfig,
+      parse(readFileSync('verdict.config.yaml', 'utf8'))
     );
     service = new GitService(config);
     const { baseSha, headSha } = remoteTips(repo, prNumber, token);

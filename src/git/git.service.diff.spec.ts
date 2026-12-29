@@ -4,7 +4,7 @@ import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
@@ -15,13 +15,13 @@ const ignoreGlobs = ['*-lock.json', '**/dist/**'];
 
 let remote: ReturnType<typeof gitRemote>;
 
-// /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
+// /tmp/merge-verdict is shared with a running `npm run dev`, so only this case's folders are removed.
 const ownFolder = new RegExp(`^case-${caseId}-`);
 
-const serviceWith = (diff: Partial<CouncilConfig['diff']> = {}): GitService =>
+const serviceWith = (diff: Partial<VerdictConfig['diff']> = {}): GitService =>
   new GitService({
     diff: { ignore_globs: ignoreGlobs, max_diff_bytes: 120_000, context_lines: 3, ...diff },
-  } as CouncilConfig);
+  } as VerdictConfig);
 
 /** Publishes both commits as a PR and clones it. */
 const clonePullRequest = async (baseSha: string, headSha: string) => {
@@ -42,7 +42,7 @@ const clonePullRequest = async (baseSha: string, headSha: string) => {
 const diffOf = async (
   baseSha: string,
   headSha: string,
-  config: Partial<CouncilConfig['diff']> = {}
+  config: Partial<VerdictConfig['diff']> = {}
 ) => {
   const clone = await clonePullRequest(baseSha, headSha);
 

@@ -3,7 +3,7 @@ import { delimiter, join } from 'node:path';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import type { CouncilConfig, RoleConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig, RoleConfig } from '#src/config/verdict-config.dto.js';
 
 import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
 import { AgyAdapter } from './agy.adapter.js';
@@ -22,7 +22,7 @@ const run = (
   cli = fakeCli('agy', { stdout: JSON.stringify(success), ...behaviour });
   process.env.PATH = `${cli.directory}${delimiter}${originalEnv.PATH}`;
 
-  const config = { retry: { cli_timeout_seconds: 30 } } as CouncilConfig;
+  const config = { retry: { cli_timeout_seconds: 30 } } as VerdictConfig;
   const role: RoleConfig = {
     engine: 'agy',
     model: 'gemini-pro',

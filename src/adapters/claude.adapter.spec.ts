@@ -3,7 +3,7 @@ import { delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import type { CouncilConfig, RoleConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig, RoleConfig } from '#src/config/verdict-config.dto.js';
 
 import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
 import { ClaudeAdapter } from './claude.adapter.js';
@@ -19,7 +19,7 @@ const run = (tools: RoleConfig['tools'], behaviour: Parameters<typeof fakeCli>[1
   cli = fakeCli('claude', { stdout: JSON.stringify(success), ...behaviour });
   process.env.PATH = `${cli.directory}${delimiter}${originalEnv.PATH}`;
 
-  const config = { retry: { cli_timeout_seconds: 30 } } as CouncilConfig;
+  const config = { retry: { cli_timeout_seconds: 30 } } as VerdictConfig;
   const role: RoleConfig = {
     engine: 'claude',
     model: 'opus',

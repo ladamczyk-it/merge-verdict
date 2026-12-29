@@ -14,8 +14,8 @@ import { Test } from '@nestjs/testing';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
-import { CouncilConfigModule } from '#src/config/council-config.module.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import { VerdictConfigModule } from '#src/config/verdict-config.module.js';
 
 import {
   cloneFolders,
@@ -59,7 +59,7 @@ beforeEach(() => {
   headSha = remote.commit({ 'src/b.txt': 'head\n' });
   remote.push(headSha);
   process.env = { ...originalEnv, PATH: remote.path };
-  service = new GitService({} as CouncilConfig);
+  service = new GitService({} as VerdictConfig);
 });
 
 afterEach(() => {
@@ -298,7 +298,7 @@ describe('GitService', () => {
   });
 });
 
-// These paths reach the real `rm` if the guard breaks, so none may be /tmp/pr-council or above;
+// These paths reach the real `rm` if the guard breaks, so none may be /tmp/merge-verdict or above;
 // that case is in git.service.remove.spec.ts, where `rm` is mocked.
 describe('remove', () => {
   it('deletes the clone', async () => {
@@ -310,7 +310,7 @@ describe('remove', () => {
   });
 
   it.each([
-    ['a folder outside /tmp/pr-council', () => join(remote.root, 'case-outside')],
+    ['a folder outside /tmp/merge-verdict', () => join(remote.root, 'case-outside')],
     ['a folder nested in a clone', () => join(clonesRoot, `case-${caseId}-x`, 'nested')],
   ])('keeps %s and warns', async (_name, makePath) => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -330,7 +330,7 @@ describe('remove', () => {
 describe('GitModule', () => {
   it('provides GitService', async () => {
     const module = await Test.createTestingModule({
-      imports: [CouncilConfigModule, GitModule],
+      imports: [VerdictConfigModule, GitModule],
     }).compile();
 
     expect(module.select(GitModule).get(GitService, { strict: true })).toBeInstanceOf(GitService);

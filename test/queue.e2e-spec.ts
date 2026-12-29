@@ -4,10 +4,10 @@ import { jest } from '@jest/globals';
 import { Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 
-import { DocketService } from '#src/council/docket.service.js';
-import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { DocketService } from '#src/verdict/docket.service.js';
+import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
-import { CouncilQueue } from '#src/queue/council-queue.js';
+import { VerdictQueue } from '#src/queue/verdict-queue.js';
 import { RetrySweeperService } from '#src/scheduler/retry-sweeper.service.js';
 
 import { getApp } from './helpers/getApp.js';
@@ -91,7 +91,7 @@ describe('an enqueued case', () => {
   it('is run by the app with its id, and is in progress and locked', async () => {
     const id = await createCase();
 
-    app.get(CouncilQueue).enqueue(id);
+    app.get(VerdictQueue).enqueue(id);
 
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
     await expect(app.get(PrismaService).case.findUnique({ where: { id } })).resolves.toMatchObject({
@@ -121,8 +121,8 @@ describe('two enqueued cases', () => {
     const second = await createCase();
     const held = holdRun(first);
 
-    app.get(CouncilQueue).enqueue(first);
-    app.get(CouncilQueue).enqueue(second);
+    app.get(VerdictQueue).enqueue(first);
+    app.get(VerdictQueue).enqueue(second);
 
     await expect(becomesTrue(() => isRun(first))).resolves.toBe(true);
     await expect(becomesTrue(() => isRun(second), 500)).resolves.toBe(false);
@@ -137,7 +137,7 @@ describe('stopping the app during a run that never ends', () => {
   it('does not wait for the run, and leaves the row as it was', async () => {
     const id = await createCase();
     holdRun(id);
-    app.get(CouncilQueue).enqueue(id);
+    app.get(VerdictQueue).enqueue(id);
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
     const { status, retryCount, lockedAt } = await rowOf(id);
 
@@ -163,7 +163,7 @@ describe('a run that rejects once the app is stopping', () => {
   it('records no failure', async () => {
     const id = await createCase();
     const held = holdRun(id);
-    app.get(CouncilQueue).enqueue(id);
+    app.get(VerdictQueue).enqueue(id);
     await expect(becomesTrue(() => isRun(id))).resolves.toBe(true);
 
     closing = app.close();
@@ -185,7 +185,7 @@ describe('a failure that cannot be saved', () => {
       .spyOn(app.get(DocketService), 'saveFailure')
       .mockRejectedValue(new Error('the database is gone'));
 
-    app.get(CouncilQueue).enqueue(id);
+    app.get(VerdictQueue).enqueue(id);
 
     await expect(becomesTrue(() => error.mock.calls.length > 0)).resolves.toBe(true);
     expect(error.mock.calls).toStrictEqual([

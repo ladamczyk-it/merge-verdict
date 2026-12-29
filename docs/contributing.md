@@ -28,11 +28,11 @@ Useful extras:
 
 ## Release model
 
-PR Council uses **Option A** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)):
+Merge Verdict uses **Option A** ([ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)):
 
-- **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/pr-council`, paired with a GitHub Release.
-- **Deployment**: Users clone the repo for `docker-compose.yml`, `council.config.yaml`, `skills/`, and the `docker/` security overrides, then pull the pinned image with `docker compose pull && docker compose up -d`.
-- **Versioning**: `PR_COUNCIL_VERSION` defaults to `0.1.0` in [docker-compose.yml](../docker-compose.yml). Bump it when cutting a new release (or set it in `.env`).
+- **Artifact**: Multi-arch Docker image (`linux/amd64` + `linux/arm64`) published to `ghcr.io/ladamczyk-it/merge-verdict`, paired with a GitHub Release.
+- **Deployment**: Users clone the repo for `docker-compose.yml`, `verdict.config.yaml`, `skills/`, and the `docker/` security overrides, then pull the pinned image with `docker compose pull && docker compose up -d`.
+- **Versioning**: `MERGE_VERDICT_VERSION` defaults to `0.1.0` in [docker-compose.yml](../docker-compose.yml). Bump it when cutting a new release (or set it in `.env`).
 
 ## How to cut a release
 
@@ -61,7 +61,7 @@ git push --follow-tags
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs automatically on `v*` tags:
 
-1. Builds and pushes `ghcr.io/ladamczyk-it/pr-council` for `linux/amd64` and `linux/arm64` via Buildx + QEMU.
+1. Builds and pushes `ghcr.io/ladamczyk-it/merge-verdict` for `linux/amd64` and `linux/arm64` via Buildx + QEMU.
 2. Tags the image with the full semver (`0.1.0`), `major.minor` (`0.1`), and `latest` (for non-prerelease tags).
 3. Creates a GitHub Release with auto-generated release notes.
 
@@ -78,5 +78,5 @@ git push --follow-tags
 
 - Replace `"license": "UNLICENSED"` and `"private": true` in [package.json](../package.json) with your chosen license.
 - Review Anthropic's redistribution terms for `@anthropic-ai/claude-code` before switching the GHCR package visibility to **public**.
-- Consider updating the default `PR_COUNCIL_VERSION` in [docker-compose.yml](../docker-compose.yml) on release bumps.
+- Consider updating the default `MERGE_VERDICT_VERSION` in [docker-compose.yml](../docker-compose.yml) on release bumps.
 - When moving to standalone deployment (Option B), bake `docker/claude-settings.json`, `docker/agy-settings.json`, and `docker/empty.md` into the image and attach a deploy bundle to the GitHub Release.

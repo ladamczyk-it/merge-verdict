@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { jest } from '@jest/globals';
 
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import type { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { fakeCli, putOnlyOnPath, type FakeCli } from '../../test/helpers/fakeCli.js';
@@ -67,12 +67,12 @@ const healthService = (engines: [Engine, Engine, Engine] = ['claude', 'agy', 'cl
 
   return new HealthService(
     { $queryRaw: queryRaw } as unknown as PrismaService,
-    { roles: { prosecutor, attorney, judge } } as unknown as CouncilConfig
+    { roles: { prosecutor, attorney, judge } } as unknown as VerdictConfig
   );
 };
 
 beforeEach(() => {
-  fakeHome = mkdtempSync(join(tmpdir(), 'pr-council-health-home-'));
+  fakeHome = mkdtempSync(join(tmpdir(), 'merge-verdict-health-home-'));
   process.env = { ...originalEnv, HOME: fakeHome };
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   directories = [];

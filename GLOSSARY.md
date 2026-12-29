@@ -1,4 +1,4 @@
-# PR Council
+# Merge Verdict
 
 Reviews a pull request as a debate between AI roles and publishes one verdict.
 
@@ -33,7 +33,7 @@ The discussion of one claim, attached to an anchor in the pull request.
 _Avoid_: Conversation, discussion
 
 **Marker**:
-The hidden note in everything the council posts that says which case, claim and turn it belongs to.
+The hidden note in everything the court posts that says which case, claim and turn it belongs to.
 _Avoid_: Tag, signature
 
 **Case**:
@@ -41,7 +41,7 @@ One review of one commit of a pull request against one base branch, with its own
 _Avoid_: Review, run
 
 **Installation**:
-The council's GitHub App as installed on one organization or personal account. A case belongs to the installation whose event opened it.
+Merge Verdict's GitHub App as installed on one organization or personal account. A case belongs to the installation whose event opened it.
 _Avoid_: Organization, tenant, account
 
 **Claim**:
@@ -81,7 +81,7 @@ To end a running case because its pull request has moved on to another commit or
 _Avoid_: Cancel, replace
 
 **Stenographer**:
-The part of the council that turns what people and bots wrote on a pull request into records. It is code, not a role.
+The part of the court that turns what people and bots wrote on a pull request into records. It is code, not a role.
 _Avoid_: Role, summarizer
 
 **Record**:

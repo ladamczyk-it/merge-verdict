@@ -8,9 +8,9 @@ import { applyMigrations, resolveDatabasePath } from './migrate.js';
 
 describe('resolveDatabasePath', () => {
   it('parses file: URLs with and without query strings', () => {
-    expect(resolveDatabasePath('file:/data/pr-council.db')).toBe('/data/pr-council.db');
-    expect(resolveDatabasePath('file:/data/pr-council.db?connection_limit=1')).toBe(
-      '/data/pr-council.db'
+    expect(resolveDatabasePath('file:/data/merge-verdict.db')).toBe('/data/merge-verdict.db');
+    expect(resolveDatabasePath('file:/data/merge-verdict.db?connection_limit=1')).toBe(
+      '/data/merge-verdict.db'
     );
   });
 
@@ -35,7 +35,7 @@ describe('applyMigrations', () => {
   };
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'pr-council-migrate-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'merge-verdict-migrate-'));
     migrationsDir = join(rootDir, 'migrations');
     mkdirSync(migrationsDir, { recursive: true });
     dbPath = join(rootDir, 'nested', 'test.db');

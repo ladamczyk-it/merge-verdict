@@ -1,9 +1,9 @@
-import { StenographerService } from '#src/council/stenographer.service.js';
+import { StenographerService } from '#src/verdict/stenographer.service.js';
 
 import { createOctokit } from './create-octokit.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -38,7 +38,7 @@ const longThread = () => ({
   })),
 });
 
-const methods: [string, (forCase: typeof councilCase) => Promise<unknown>][] = [
+const methods: [string, (forCase: typeof reviewCase) => Promise<unknown>][] = [
   ['openThread', (forCase) => service.openThread(forCase, claim, anchor)],
   [
     'reply',
@@ -80,28 +80,28 @@ const installationsSince = (start: number) => [...new Set(github.installationsUs
 
 describe.each(methods)('%s', (_, call) => {
   it('uses installation 789 for a case of 789', async () => {
-    await call({ ...councilCase, installationId: 789n });
+    await call({ ...reviewCase, installationId: 789n });
 
     expect(installationsSince(0)).toStrictEqual(['789']);
   });
 
   it('uses installation 456 for a case of 456, after one of 789 on the same service', async () => {
-    await call({ ...councilCase, installationId: 789n });
+    await call({ ...reviewCase, installationId: 789n });
     const start = github.requests.length;
 
-    await call({ ...councilCase, id: 13, installationId: 456n });
+    await call({ ...reviewCase, id: 13, installationId: 456n });
 
     expect(installationsSince(start)).toStrictEqual(['456']);
   });
 
   it('uses 456, the first listed, for a case without an installation', async () => {
-    await call({ ...councilCase, installationId: null });
+    await call({ ...reviewCase, installationId: null });
 
     expect(installationsSince(0)).toStrictEqual(['456']);
   });
 
   it('rejects a case of an installation that is not listed, before any request', async () => {
-    const rejected = call({ ...councilCase, installationId: 999n });
+    const rejected = call({ ...reviewCase, installationId: 999n });
 
     await expect(rejected).rejects.toThrow(
       'installation 999 is not listed in GITHUB_APP_INSTALLATION_ID'
@@ -113,7 +113,7 @@ describe.each(methods)('%s', (_, call) => {
 });
 
 describe('every request of a longer exchange', () => {
-  const forCase = { ...councilCase, installationId: 789n };
+  const forCase = { ...reviewCase, installationId: 789n };
 
   it('uses installation 789 for the second page of thread comments', async () => {
     github.threads.push(longThread());

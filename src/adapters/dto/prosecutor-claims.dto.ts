@@ -14,7 +14,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import { SEVERITIES } from '#src/config/council-config.dto.js';
+import { SEVERITIES } from '#src/config/verdict-config.dto.js';
 
 import { answeredCodeProperties } from './prosecutor-evaluation.dto.js';
 

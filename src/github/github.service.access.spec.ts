@@ -1,13 +1,13 @@
 import { jest } from '@jest/globals';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import { StenographerService } from '#src/council/stenographer.service.js';
+import { StenographerService } from '#src/verdict/stenographer.service.js';
 
 import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub, refusal } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -100,7 +100,7 @@ describe('hasWriteAccess with several installations', () => {
       author: { __typename: 'User', login: 'octocat' },
     });
 
-    await new StenographerService(service).read({ ...councilCase, installationId: 789n });
+    await new StenographerService(service).read({ ...reviewCase, installationId: 789n });
 
     const permissionRequest = github.requests.findIndex(({ path }) =>
       path.endsWith('/collaborators/octocat/permission')

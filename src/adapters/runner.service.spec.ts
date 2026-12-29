@@ -4,8 +4,8 @@ import { Test } from '@nestjs/testing';
 import { parse } from 'yaml';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
-import { CouncilConfigModule } from '#src/config/council-config.module.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import { VerdictConfigModule } from '#src/config/verdict-config.module.js';
 
 import { fakeCli, type FakeCli } from '../../test/helpers/fakeCli.js';
 import { AdaptersModule } from './adapters.module.js';
@@ -37,7 +37,7 @@ const answers = {
 };
 
 let fakes: FakeCli[] = [];
-let config: CouncilConfig;
+let config: VerdictConfig;
 
 /** Fakes both CLIs, so no spec can reach a real one. */
 const fakeClis = (answer: object) => {
@@ -65,7 +65,7 @@ const hasStarted = ({ directory }: FakeCli) => existsSync(join(directory, 'recor
 describe('RunnerService', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
-    config = parse(readFileSync('council.config.yaml', 'utf8')) as CouncilConfig;
+    config = parse(readFileSync('verdict.config.yaml', 'utf8')) as VerdictConfig;
   });
 
   afterEach(() => {
@@ -175,7 +175,7 @@ describe('RunnerService', () => {
 
   it('is provided by AdaptersModule', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [CouncilConfigModule, AdaptersModule],
+      imports: [VerdictConfigModule, AdaptersModule],
     }).compile();
 
     expect(moduleRef.get(RunnerService)).toBeInstanceOf(RunnerService);

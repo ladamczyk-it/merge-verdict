@@ -5,7 +5,7 @@ import { Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import request from 'supertest';
 
-import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 import { appEnv, fakeGitHub, refusal, sign } from './helpers/fakeGitHub.js';
@@ -103,7 +103,7 @@ describe('an opened pull request', () => {
     expect(runIds()).toStrictEqual([created.id]);
     expect(github.mainThread).toHaveLength(1);
     expect(github.mainThread[0].body).toBe(
-      `Case ${created.id} has been registered. The council will begin the hearing shortly.\n\n<!-- pr-council:case=${created.id}-${created.createdAt.getTime()}:opener -->`
+      `Case ${created.id} has been registered. The court will begin the hearing shortly.\n\n<!-- merge-verdict:case=${created.id}-${created.createdAt.getTime()}:opener -->`
     );
   });
 
@@ -247,7 +247,7 @@ describe('with two listed installations', () => {
 
     expect(refused.status).toBe(202);
     expect(refused.body).toStrictEqual({
-      ignored: "the event is not from the council's installation",
+      ignored: "the event is not from Merge Verdict's installation",
     });
     await expect(cases()).resolves.toStrictEqual([]);
     expect(github.requests).toStrictEqual([]);

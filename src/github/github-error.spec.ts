@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
-import { GitHubError, toCouncilError } from './github-error.js';
+import { GitHubError, toVerdictError } from './github-error.js';
 
 const httpError = (status: number, message: string, headers: Record<string, string> = {}) =>
   Object.assign(new Error(message), {
@@ -8,14 +8,14 @@ const httpError = (status: number, message: string, headers: Record<string, stri
     response: { headers, data: { message } },
   });
 
-describe('toCouncilError with a status', () => {
+describe('toVerdictError with a status', () => {
   it.each([
     ['5xx', httpError(503, 'Service Unavailable')],
     ['429', httpError(429, 'Too Many Requests')],
     ['403 with retry-after', httpError(403, 'Forbidden', { 'retry-after': '60' })],
     ['422 about a pending review', httpError(422, 'User can only have one pending review')],
   ])('retries %s', (_row, error) => {
-    expect(toCouncilError('post comment', error)).toBeInstanceOf(RetryableError);
+    expect(toVerdictError('post comment', error)).toBeInstanceOf(RetryableError);
   });
 
   it.each([
@@ -24,7 +24,7 @@ describe('toCouncilError with a status', () => {
     ['any other 422', 422, 'Validation Failed', 'invalid'],
     ['401', 401, 'Bad credentials', undefined],
   ])('fails for good on %s', (_row, status, message, reason) => {
-    const result = toCouncilError('post comment', httpError(status, message));
+    const result = toVerdictError('post comment', httpError(status, message));
 
     expect(result).toBeInstanceOf(GitHubError);
     expect((result as GitHubError).reason).toBe(reason);
@@ -37,7 +37,7 @@ const graphqlError = (...errors: { type?: string; message?: string }[]) =>
     headers: {},
   });
 
-describe('toCouncilError with GraphQL errors', () => {
+describe('toVerdictError with GraphQL errors', () => {
   it.each([
     ['RATE_LIMITED', graphqlError({ type: 'RATE_LIMITED' })],
     [
@@ -47,7 +47,7 @@ describe('toCouncilError with GraphQL errors', () => {
     ['an error without a type', graphqlError({ type: 'FORBIDDEN' }, {})],
     ['an unknown type', graphqlError({ type: 'INTERNAL' })],
   ])('retries %s', (_row, error) => {
-    expect(toCouncilError('resolve thread', error)).toBeInstanceOf(RetryableError);
+    expect(toVerdictError('resolve thread', error)).toBeInstanceOf(RetryableError);
   });
 
   it.each([
@@ -58,18 +58,18 @@ describe('toCouncilError with GraphQL errors', () => {
   ])('fails for good on %s', (_row, types, reason) => {
     const error = graphqlError(...types.map((type) => ({ type })));
 
-    const result = toCouncilError('resolve thread', error);
+    const result = toVerdictError('resolve thread', error);
 
     expect(result).toBeInstanceOf(GitHubError);
     expect((result as GitHubError).reason).toBe(reason);
   });
 });
 
-describe('toCouncilError with mixed GraphQL types', () => {
+describe('toVerdictError with mixed GraphQL types', () => {
   it('refuses FORBIDDEN together with NOT_FOUND', () => {
     const error = graphqlError({ type: 'NOT_FOUND' }, { type: 'FORBIDDEN' });
 
-    const result = toCouncilError('resolve thread', error);
+    const result = toVerdictError('resolve thread', error);
 
     expect((result as GitHubError).reason).toBe('refused');
   });
@@ -77,20 +77,20 @@ describe('toCouncilError with mixed GraphQL types', () => {
   it('retries FORBIDDEN together with an unknown type', () => {
     const error = graphqlError({ type: 'FORBIDDEN' }, { type: 'SERVICE_UNAVAILABLE' });
 
-    expect(toCouncilError('resolve thread', error)).toBeInstanceOf(RetryableError);
+    expect(toVerdictError('resolve thread', error)).toBeInstanceOf(RetryableError);
   });
 });
 
-describe('toCouncilError with any other error', () => {
+describe('toVerdictError with any other error', () => {
   it.each([
     ['a RetryableError', new RetryableError('claude failed')],
     ['a plain Error', new Error('boom')],
   ])('returns %s unchanged', (_name, error) => {
-    expect(toCouncilError('post comment', error)).toBe(error);
+    expect(toVerdictError('post comment', error)).toBe(error);
   });
 });
 
-describe('toCouncilError retryAt', () => {
+describe('toVerdictError retryAt', () => {
   const now = new Date('2026-12-23T10:00:00.000Z');
 
   beforeEach(() => {
@@ -102,7 +102,7 @@ describe('toCouncilError retryAt', () => {
   });
 
   const retryAtFor = (headers: Record<string, string>) =>
-    (toCouncilError('post comment', httpError(429, 'Too Many Requests', headers)) as RetryableError)
+    (toVerdictError('post comment', httpError(429, 'Too Many Requests', headers)) as RetryableError)
       .retryAt;
 
   it('is retry-after seconds from now, even with x-ratelimit-reset present', () => {
@@ -126,7 +126,7 @@ describe('toCouncilError retryAt', () => {
   });
 });
 
-describe('toCouncilError secrecy', () => {
+describe('toVerdictError secrecy', () => {
   const token = 'ghs_secretToken123';
   const comment = 'the whole comment body';
   const request = { body: JSON.stringify({ body: comment }) };
@@ -140,7 +140,7 @@ describe('toCouncilError secrecy', () => {
     ['with a response', Object.assign(httpError(422, 'Validation Failed'), { request, cause })],
     ['from GraphQL', Object.assign(graphqlError({ type: 'NOT_FOUND' }), { request, cause })],
   ])('leaks neither the token nor the comment %s', (_name, error) => {
-    const result = toCouncilError('post comment', error);
+    const result = toVerdictError('post comment', error);
     const exposed = [
       result.message,
       result.stack,
@@ -154,25 +154,25 @@ describe('toCouncilError secrecy', () => {
   });
 });
 
-describe('toCouncilError without a response', () => {
+describe('toVerdictError without a response', () => {
   it('names the deepest cause code, never its text', () => {
     const socket = Object.assign(new Error('read failed for secret text'), { code: 'ECONNRESET' });
     const fetchError = new TypeError('fetch failed', { cause: socket });
     const error = Object.assign(new Error('fetch failed'), { status: 500, cause: fetchError });
 
-    const { message } = toCouncilError('post comment', error);
+    const { message } = toVerdictError('post comment', error);
 
     expect(message).toContain('ECONNRESET');
     expect(message).not.toContain('secret text');
   });
 });
 
-describe('toCouncilError contract edges', () => {
+describe('toVerdictError contract edges', () => {
   it.each([
     ['no remaining requests', httpError(403, 'Forbidden', { 'x-ratelimit-remaining': '0' })],
     ['a rate limit message', httpError(403, 'You have exceeded a secondary rate limit')],
   ])('retries a 403 with %s', (_name, error) => {
-    expect(toCouncilError('post comment', error)).toBeInstanceOf(RetryableError);
+    expect(toVerdictError('post comment', error)).toBeInstanceOf(RetryableError);
   });
 
   it('takes retryAt from the headers of a GraphQL error', () => {
@@ -180,13 +180,13 @@ describe('toCouncilError contract edges', () => {
       headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1766480000' },
     });
 
-    const result = toCouncilError('resolve thread', error) as RetryableError;
+    const result = toVerdictError('resolve thread', error) as RetryableError;
 
     expect(result.retryAt).toStrictEqual(new Date(1766480000000));
   });
 
   it('puts the operation, status and response message in the message', () => {
-    const { message } = toCouncilError('post comment', httpError(404, 'Not Found'));
+    const { message } = toVerdictError('post comment', httpError(404, 'Not Found'));
 
     expect(message).toBe('post comment failed with status 404: Not Found');
   });

@@ -7,9 +7,9 @@ Configured in `.env` (loaded at startup):
 | Variable                     | Required | Default                                               | Description                                                                                                              |
 | ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
-| `PR_COUNCIL_VERSION`         | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/pr-council`. Set in `.env` only, not your shell.                      |
-| `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/pr-council.db`. Local dev: `file:./var/dev.db`.                               |
-| `COUNCIL_CONFIG_PATH`        | No       | `./council.config.yaml`                               | Path to YAML configuration file.                                                                                         |
+| `MERGE_VERDICT_VERSION`      | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
+| `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                            |
+| `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                         |
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
 | `GITHUB_APP_ID`              | Yes      | —                                                     | GitHub App ID.                                                                                                           |
 | `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                       |
@@ -25,9 +25,9 @@ Configured in `.env` (loaded at startup):
 - Cases without a stored installation ID use the first one in the list.
 - Cases of an ID removed from the list fail for good.
 
-## `council.config.yaml`
+## `verdict.config.yaml`
 
-Validated strictly at boot via `class-validator` (`CouncilConfig`). An invalid file stops startup.
+Validated strictly at boot via `class-validator` (`VerdictConfig`). An invalid file stops startup.
 
 ```yaml
 max_turns: 5
@@ -87,7 +87,7 @@ roles:
   - `agy` 1.6.x rejects `--effort` with `gemini-2.5-pro` and `gemini-4-helium`; use `gemini-helium`.
   - Linux caps a single CLI argument at 131,071 bytes, and `agy` receives the prompt via `-p=...`. Keep `diff.max_diff_bytes` comfortably under 128 KiB if a role with a large prompt (like `prosecutor`) uses `agy`.
 
-Changes to `council.config.yaml` take effect only after a restart:
+Changes to `verdict.config.yaml` take effect only after a restart:
 
 ```bash
 docker compose up -d --force-recreate
@@ -112,18 +112,18 @@ docker compose up -d --force-recreate
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Start / upgrade to a released image                      | `docker compose pull && docker compose up -d`                                        |
 | Build and run local source changes                       | `docker compose up -d --build` _(without `--build`, the cached image keeps running)_ |
-| Apply `council.config.yaml` or host `agy` binary updates | `docker compose up -d --force-recreate`                                              |
-| Tail logs                                                | `docker compose logs -f pr-council`                                                  |
+| Apply `verdict.config.yaml` or host `agy` binary updates | `docker compose up -d --force-recreate`                                              |
+| Tail logs                                                | `docker compose logs -f merge-verdict`                                               |
 | List permanently failed cases                            | `curl -s "http://127.0.0.1:3000/cases?status=FAILED_PERMANENT"`                      |
 | Retry a failed case                                      | `curl -X POST http://127.0.0.1:3000/cases/<id>/retry`                                |
-| Check Claude login expiry                                | `docker compose run --rm pr-council claude auth status`                              |
-| Check `agy` login status                                 | `docker compose run --rm pr-council agy login --status`                              |
-| Re-authenticate Claude Code                              | `docker compose run --rm pr-council claude auth login`                               |
-| Re-authenticate `agy`                                    | `docker compose run --rm pr-council agy login --no-browser`                          |
+| Check Claude login expiry                                | `docker compose run --rm merge-verdict claude auth status`                           |
+| Check `agy` login status                                 | `docker compose run --rm merge-verdict agy login --status`                           |
+| Re-authenticate Claude Code                              | `docker compose run --rm merge-verdict claude auth login`                            |
+| Re-authenticate `agy`                                    | `docker compose run --rm merge-verdict agy login --no-browser`                       |
 
 ### What persists in `data/`
 
-- `data/pr-council.db` — SQLite database containing all cases, claims, and turn events. Back this up if you want review history preserved.
+- `data/merge-verdict.db` — SQLite database containing all cases, claims, and turn events. Back this up if you want review history preserved.
 - `data/claude/` — Container's Claude Code login state (sessions, plugins, backups, projects, file-history, and session-env are mounted as `tmpfs` and reset on every container start).
 - `data/agy/` — Container's `agy` login state (skills, mcp, knowledge, conversations, brain, bin, plugin_data, and implicit are mounted as `tmpfs` and reset on every container start).
 - Read-only overrides from `docker/` (`claude-settings.json`, `agy-settings.json`, `empty.md`) cover both CLIs' settings files and Claude's `CLAUDE.md` so no host allow rules apply.

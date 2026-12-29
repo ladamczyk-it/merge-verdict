@@ -1,5 +1,5 @@
 import type { Case, CaseEvent, Claim } from '#generated/prisma/client.js';
-import type { LoadedCase } from '#src/council/docket.service.js';
+import type { LoadedCase } from '#src/verdict/docket.service.js';
 
 // GitHub ids are BigInt in the database, which JSON cannot carry.
 type WithNumberIds<Row> = {

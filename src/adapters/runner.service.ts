@@ -5,7 +5,7 @@ import type { ClassConstructor } from 'class-transformer';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { parseAndValidate } from '#src/common/validate-dto.js';
-import { CouncilConfig, type RoleConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig, type RoleConfig } from '#src/config/verdict-config.dto.js';
 
 import { AgyAdapter } from './agy.adapter.js';
 import { ClaudeAdapter } from './claude.adapter.js';
@@ -27,7 +27,7 @@ interface TaskResults {
 
 const tasks: {
   [Task in keyof TaskResults]: {
-    role: keyof CouncilConfig['roles'];
+    role: keyof VerdictConfig['roles'];
     schema: object;
     dto: ClassConstructor<TaskResults[Task]>;
   };
@@ -47,7 +47,7 @@ export class RunnerService {
   private readonly adapters: Record<RoleConfig['engine'], RunnerAdapter>;
 
   constructor(
-    private readonly config: CouncilConfig,
+    private readonly config: VerdictConfig,
     claudeAdapter: ClaudeAdapter,
     agyAdapter: AgyAdapter
   ) {

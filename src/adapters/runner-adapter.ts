@@ -1,4 +1,4 @@
-import type { RoleConfig } from '#src/config/council-config.dto.js';
+import type { RoleConfig } from '#src/config/verdict-config.dto.js';
 
 export interface RunRequest {
   role: RoleConfig;

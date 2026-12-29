@@ -4,7 +4,7 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -58,7 +58,7 @@ describe('readComments', () => {
     github.mainThread.push(comment('2'));
     github.reviews.push(review('3'));
 
-    await expect(service.readComments(councilCase)).resolves.toStrictEqual({
+    await expect(service.readComments(reviewCase)).resolves.toStrictEqual({
       threads: [thread('T1')],
       mainThread: [comment('2')],
       reviews: [review('3')],
@@ -72,7 +72,7 @@ describe('readComments paging', () => {
   it('returns all 101 threads', async () => {
     github.threads.push(...ids(101).map((id) => thread(id)));
 
-    const { threads } = await service.readComments(councilCase);
+    const { threads } = await service.readComments(reviewCase);
 
     expect(threads.map(({ id }) => id)).toStrictEqual(ids(101));
   });
@@ -80,7 +80,7 @@ describe('readComments paging', () => {
   it('returns all 101 comments of a thread, in order', async () => {
     github.threads.push(thread('T1', ids(101).map(threadComment)));
 
-    const { threads } = await service.readComments(councilCase);
+    const { threads } = await service.readComments(reviewCase);
 
     expect(threads[0].comments).toStrictEqual(ids(101).map(threadComment));
   });
@@ -88,7 +88,7 @@ describe('readComments paging', () => {
   it('returns all 101 main-thread comments', async () => {
     github.mainThread.push(...ids(101).map(comment));
 
-    const { mainThread } = await service.readComments(councilCase);
+    const { mainThread } = await service.readComments(reviewCase);
 
     expect(mainThread).toStrictEqual(ids(101).map(comment));
   });
@@ -96,7 +96,7 @@ describe('readComments paging', () => {
   it('returns all 101 reviews', async () => {
     github.reviews.push(...ids(101).map(review));
 
-    const { reviews } = await service.readComments(councilCase);
+    const { reviews } = await service.readComments(reviewCase);
 
     expect(reviews).toStrictEqual(ids(101).map(review));
   });
@@ -130,14 +130,14 @@ describe('readComments failures', () => {
   ])('asks for a retry when the %s listing comes back empty', async (_listing, earlier) => {
     github.graphqlAnswers.push(...earlier(), new Response(''));
 
-    await expect(service.readComments(councilCase)).rejects.toThrow(RetryableError);
+    await expect(service.readComments(reviewCase)).rejects.toThrow(RetryableError);
   });
 
   it('reports a refusal of the last listing', async () => {
     github.graphqlAnswers.push(noThreads(), noMainThread());
     github.failGraphql('FORBIDDEN');
 
-    const reading = service.readComments(councilCase);
+    const reading = service.readComments(reviewCase);
 
     await expect(reading).rejects.toThrow(GitHubError);
     await expect(reading).rejects.toMatchObject({ reason: 'refused' });
@@ -148,7 +148,7 @@ describe('readComments values', () => {
   it('keeps a large id as the exact string', async () => {
     github.mainThread.push(comment('9007199254740993'));
 
-    const { mainThread } = await service.readComments(councilCase);
+    const { mainThread } = await service.readComments(reviewCase);
 
     expect(mainThread[0].fullDatabaseId).toBe('9007199254740993');
   });
@@ -156,7 +156,7 @@ describe('readComments values', () => {
   it('keeps a deleted author as null', async () => {
     github.mainThread.push({ ...comment('1'), author: null });
 
-    const { mainThread } = await service.readComments(councilCase);
+    const { mainThread } = await service.readComments(reviewCase);
 
     expect(mainThread[0].author).toBeNull();
   });

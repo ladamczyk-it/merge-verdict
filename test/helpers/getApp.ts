@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 
 import { appOptions, configureApp } from '#src/app-setup.js';
 import { AppModule } from '#src/app.module.js';
-import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 
 import { appEnv } from './fakeGitHub.js';
 

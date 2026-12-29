@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import { CouncilConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { repoMcpConfig } from './repo-mcp-config.js';
 import { runCli } from './run-cli.js';
@@ -21,7 +21,7 @@ const argumentByteLimit = 131_071;
 
 @Injectable()
 export class AgyAdapter implements RunnerAdapter {
-  constructor(private readonly config: CouncilConfig) {}
+  constructor(private readonly config: VerdictConfig) {}
 
   async run({ role, prompt, schema, clonePath }: RunRequest): Promise<unknown> {
     // Node refuses an argument holding a NUL.

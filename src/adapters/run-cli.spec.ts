@@ -94,7 +94,7 @@ describe('runCli', () => {
   it('hides every variable but PATH, HOME and LANG from the CLI', async () => {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     Object.assign(process.env, {
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
       GITHUB_TOKEN: 'secret',
       GITHUB_WEBHOOK_SECRET: 'secret',
@@ -109,7 +109,7 @@ describe('runCli', () => {
 
     expect(env).toStrictEqual({
       PATH: process.env.PATH,
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
     });
   });
@@ -327,7 +327,7 @@ describe('checkCliStarts', () => {
 
   it('hands the CLI no variable but PATH, HOME and LANG', async () => {
     Object.assign(process.env, {
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
       GITHUB_WEBHOOK_SECRET: 'secret',
     });
@@ -340,7 +340,7 @@ describe('checkCliStarts', () => {
 
     expect(env).toStrictEqual({
       PATH: process.env.PATH,
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
     });
   });
@@ -414,7 +414,7 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
 
   it('passes CLAUDE_CODE_OAUTH_TOKEN only to claude when non-empty', async () => {
     Object.assign(process.env, {
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
       CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
       GITHUB_TOKEN: 'secret',
@@ -426,7 +426,7 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
 
     expect(claudeEnv).toStrictEqual({
       PATH: process.env.PATH,
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
       CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
     });
@@ -440,7 +440,7 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
 
       expect(agyEnv).toStrictEqual({
         PATH: process.env.PATH,
-        HOME: '/home/council',
+        HOME: '/home/verdict',
         LANG: 'C.UTF-8',
       });
     } finally {
@@ -450,7 +450,7 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
 
   it('hides blank CLAUDE_CODE_OAUTH_TOKEN from claude', async () => {
     Object.assign(process.env, {
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
       CLAUDE_CODE_OAUTH_TOKEN: '   ',
     });
@@ -462,7 +462,7 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
 
     expect(env).toStrictEqual({
       PATH: process.env.PATH,
-      HOME: '/home/council',
+      HOME: '/home/verdict',
       LANG: 'C.UTF-8',
     });
   });

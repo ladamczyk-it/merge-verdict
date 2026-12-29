@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 
-import { CouncilConfig } from '#src/config/council-config.dto.js';
-import { OrchestratorService } from '#src/council/orchestrator.service.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 import { GitHubInstallations } from '#src/github/create-octokit.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
@@ -47,8 +47,8 @@ describe('application', () => {
       include: { claims: true, events: true },
     });
 
-  it('loads council.config.yaml', () => {
-    expect(app.get(CouncilConfig).roles.attorney.tools).toStrictEqual(['read', 'grep', 'glob']);
+  it('loads verdict.config.yaml', () => {
+    expect(app.get(VerdictConfig).roles.attorney.tools).toStrictEqual(['read', 'grep', 'glob']);
   });
 
   it('logs in to GitHub as the test App, never the one from the environment', async () => {

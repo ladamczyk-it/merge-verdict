@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="128" height="128" alt="PR Council logo" />
+  <img src="docs/assets/logo.svg" width="128" height="128" alt="Merge Verdict logo" />
 </p>
 
-# PR Council
+# Merge Verdict
 
 Automated GitHub pull request reviews run as a debate between three AI roles: a **prosecutor** raises claims, an **attorney** defends or concedes them from the code, and a **judge** settles deadlocks and writes the closing summary.
 
-## Why PR Council
+## Why Merge Verdict
 
 - **Higher-signal reviews**: Adversarial debate filters out weak claims before they stay open on a PR. The attorney must back every defense or `MITIGATED` downgrade with a verified quote from the repository.
 - **Deterministic verdict**: Application code—not an LLM—decides `APPROVE`, `REQUEST_CHANGES`, or `COMMENT` from claim states, `block_on_severities`, and diff coverage.
@@ -35,8 +35,8 @@ cp .env.example .env
 )
 
 # 3. Log both CLIs in inside the container (open printed URL, paste code back)
-docker compose run --rm pr-council claude auth login
-docker compose run --rm pr-council agy login --no-browser
+docker compose run --rm merge-verdict claude auth login
+docker compose run --rm merge-verdict agy login --no-browser
 
 # 4. Pull the prebuilt image (amd64 / arm64), start, and check health
 docker compose pull
@@ -64,7 +64,7 @@ npm run dev
 - **[Overview](docs/index.md)** — High-level concept and review flow.
 - **[Installation Guide](docs/install.md)** — Full GitHub App, Docker, webhook, **Raspberry Pi**, verification, and troubleshooting guide.
 - **[Architecture & Decisions](docs/architecture.md)** — Trust boundaries, Mermaid diagrams (components, debate state machine, case lifecycle), follow-up reviews, and key design decisions.
-- **[Configuration & Operations](docs/configuration.md)** — Env vars, `council.config.yaml`, HTTP routes, upgrades, and maintenance.
+- **[Configuration & Operations](docs/configuration.md)** — Env vars, `verdict.config.yaml`, HTTP routes, upgrades, and maintenance.
 - **[Contributing & Releasing](docs/contributing.md)** — Local dev checks and cutting multi-arch GHCR releases.
 - **[Glossary](GLOSSARY.md)** — Domain terms used across the code and docs.
 - **ADRs**: [0001: `repo` MCP server](docs/adr/0001-roles-read-code-through-our-own-server.md) · [0002: Code decides the verdict](docs/adr/0002-the-code-decides-the-verdict.md) · [0003: Stenographer is code](docs/adr/0003-the-stenographer-is-code.md) · [0004: Multi-arch GHCR release](docs/adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)

@@ -1,6 +1,6 @@
 # Architecture & Key Decisions
 
-PR Council is a single-process **NestJS 12** (pure ESM, TypeScript) service using **Prisma 7** on **SQLite** (`better-sqlite3`). Every turn of every review is persisted in SQLite before the next turn begins, so crashes, timeouts, and engine switches never lose debate state.
+Merge Verdict is a single-process **NestJS 12** (pure ESM, TypeScript) service using **Prisma 7** on **SQLite** (`better-sqlite3`). Every turn of every review is persisted in SQLite before the next turn begins, so crashes, timeouts, and engine switches never lose debate state.
 
 ## High-level architecture & trust boundaries
 
@@ -10,11 +10,11 @@ flowchart TB
     GitHub["GitHub (REST + GraphQL)"]
   end
 
-  subgraph Service["PR Council Service (Node 24)"]
+  subgraph Service["Merge Verdict Service (Node 24)"]
     Webhook["WebhookController\nPOST /webhooks/github\n(GitHubSignatureGuard)"]
     Cases["CasesController\n/cases (LocalHostGuard)"]
     Health["HealthController\nGET /health"]
-    Queue["CouncilQueue\n(in-process, sequential)"]
+    Queue["VerdictQueue\n(in-process, sequential)"]
     Sweeper["RetrySweeperService\n(@nestjs/schedule cron)"]
     Docket["DocketService\n(Prisma transactions)"]
     Orch["OrchestratorService\n(debate state machine)"]
@@ -28,7 +28,7 @@ flowchart TB
   subgraph Sandbox["Isolated Subprocess Boundary"]
     CLI["claude / agy CLI\n(temp empty cwd, stripped env)"]
     RepoMCP["repo MCP server\n(read / grep / glob only)"]
-    Clone[("/tmp/pr-council\n(tmpfs PR clone)")]
+    Clone[("/tmp/merge-verdict\n(tmpfs PR clone)")]
   end
 
   GitHub -->|"Signed pull_request webhook"| Webhook
@@ -101,17 +101,17 @@ flowchart TD
 | `DEFENDED`  | Attorney   | Argues claim is wrong (verified quote required)                                                        | Open, awaits Prosecutor                |
 | `MITIGATED` | Attorney   | Agrees defect is real, proposes lower non-blocking severity (not allowed for `NIT` or fix-only claims) | Open, awaits Prosecutor                |
 | `CONCEDED`  | Attorney   | Agrees defect requires a fix                                                                           | Remains open (unresolved)              |
-| `DISMISSED` | Prosecutor | Drops claim (or accepts `MITIGATED` downgrade)                                                         | Auto-resolved (if council thread)      |
+| `DISMISSED` | Prosecutor | Drops claim (or accepts `MITIGATED` downgrade)                                                         | Auto-resolved (if court thread)        |
 | `UPHELD`    | Prosecutor | Rejects defense or downgrade                                                                           | Continues debate or escalates to Judge |
 | `SUSTAINED` | Judge      | Deadlocked claim stands (or keeps original severity)                                                   | Remains open (unresolved)              |
-| `OVERRULED` | Judge      | Deadlocked claim dropped (or accepts downgrade / marks fix-only claim fixed)                           | Auto-resolved (if council thread)      |
+| `OVERRULED` | Judge      | Deadlocked claim dropped (or accepts downgrade / marks fix-only claim fixed)                           | Auto-resolved (if court thread)        |
 
 > [!NOTE]
 > The judge only rules on `UPHELD` deadlocks and never states an approval verdict in its summary. If the prosecutor raises no claims (or all claims settle by agreement), the judge still runs last with an empty `verdicts` array solely to produce the closing summary.
 
 ## Case lifecycle & recovery
 
-Every pull request event creates a `Case` row in SQLite. `CouncilQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due retries and recover stale locks.
+Every pull request event creates a `Case` row in SQLite. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due retries and recover stale locks.
 
 ```mermaid
 stateDiagram-v2
@@ -168,7 +168,7 @@ When a PR already has a prior case, the new case runs as a **follow-up**:
 
 | Decision                         | Choice                                                                                                                  | Why                                                                                                                                                                                                                                                                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Queue & state store**          | SQLite `Case` table + in-process `CouncilQueue` (no Redis/BullMQ)                                                       | Fewer moving parts and ideal for a self-hosted single-node service. Restarting never loses cases because the sweeper re-enqueues `QUEUED` and due `RETRY_WAIT` rows. Trade-off: one process and one review at a time.                                                          |
+| **Queue & state store**          | SQLite `Case` table + in-process `VerdictQueue` (no Redis/BullMQ)                                                       | Fewer moving parts and ideal for a self-hosted single-node service. Restarting never loses cases because the sweeper re-enqueues `QUEUED` and due `RETRY_WAIT` rows. Trade-off: one process and one review at a time.                                                          |
 | **Code access for roles**        | Custom `repo` MCP server with `read`, `grep`, `glob` ([ADR 0001](adr/0001-roles-read-code-through-our-own-server.md))   | `agy` runs hooks/MCP config from its cwd and lacks non-shell search. Starting both CLIs in an empty dir with native tools off eliminates shell and hook execution risks.                                                                                                       |
 | **Verdict authority**            | Computed by `decideVerdict()` in code ([ADR 0002](adr/0002-the-code-decides-the-verdict.md))                            | The judge reads untrusted text and could be steered. Code derives `APPROVE` / `REQUEST_CHANGES` / `COMMENT` from claim states, `block_on_severities`, and diff coverage.                                                                                                       |
 | **Comment cleaning**             | Plain code + `marked` parser ([ADR 0003](adr/0003-the-stenographer-is-code.md))                                         | An LLM summarizer could itself be prompt-injected and make untrusted text look trustworthy.                                                                                                                                                                                    |

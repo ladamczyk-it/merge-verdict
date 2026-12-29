@@ -94,7 +94,7 @@ describe('POST /webhooks/github', () => {
 
     expect(response.status).toBe(202);
     expect(response.body).toStrictEqual({
-      ignored: "the event is not from the council's installation",
+      ignored: "the event is not from Merge Verdict's installation",
     });
   });
 

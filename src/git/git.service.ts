@@ -10,7 +10,7 @@ import { repoPattern, shaPattern } from '#src/common/github-patterns.js';
 import { superviseProcessGroup } from '#src/common/process-group.js';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import { CouncilConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { type DiffFiles, parseDiff, splitDiff } from './diff-lines.js';
 import { fitDiff } from './fit-diff.js';
@@ -32,7 +32,7 @@ interface CheckoutTarget {
   token: string;
 }
 
-const clonesRoot = '/tmp/pr-council';
+const clonesRoot = '/tmp/merge-verdict';
 // shortcut: fixed limits on what a checkout expands; make them config when a real repository hits one.
 const maximumTreeEntries = 100_000;
 const maximumTreeBytes = 1024 ** 3;
@@ -372,7 +372,7 @@ const secureClonesRoot = async (): Promise<void> => {
 export class GitService implements OnModuleDestroy {
   private readonly logger = new Logger(GitService.name);
 
-  constructor(private readonly config: CouncilConfig) {}
+  constructor(private readonly config: VerdictConfig) {}
 
   // git has its own process group, so the signal that stops the service does not reach it.
   onModuleDestroy(): void {

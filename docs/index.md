@@ -1,6 +1,6 @@
-# PR Council Documentation
+# Merge Verdict Documentation
 
-PR Council reviews GitHub pull requests through a structured debate between three AI roles: a **prosecutor** raises claims, an **attorney** checks the code and defends or concedes them, and a **judge** rules on deadlocks and writes the closing summary.
+Merge Verdict reviews GitHub pull requests through a structured debate between three AI roles: a **prosecutor** raises claims, an **attorney** checks the code and defends or concedes them, and a **judge** rules on deadlocks and writes the closing summary.
 
 The service runs as a self-hosted Docker container backed by SQLite and uses your own **Claude Code** and **Antigravity (`agy`)** CLI subscriptions—no separate LLM API keys or Redis required.
 
@@ -19,8 +19,8 @@ flowchart LR
   ORC -->|"Inline threads &\nfinal verdict"| GH
 ```
 
-1. **Intake**: GitHub sends a `pull_request` webhook. PR Council verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, and author write access, then opens a **case** in SQLite with that installation ID.
-2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/pr-council`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
+1. **Intake**: GitHub sends a `pull_request` webhook. Merge Verdict verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, and author write access, then opens a **case** in SQLite with that installation ID.
+2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/merge-verdict`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
 3. **Debate in inline threads**:
    - The **prosecutor** raises numbered claims (`C1`, `C2`, ...) from the diff and preflight facts (and checks carried claims on follow-up reviews).
    - The **attorney** inspects the clone through the read-only `repo` MCP server and answers each claim as `DEFENDED`, `MITIGATED` (valid issue, lower severity), or `CONCEDED`. Cited quotes are verified against the real files.
@@ -34,7 +34,7 @@ flowchart LR
 
 - **[Installation Guide](install.md)** — End-to-end setup with Docker Compose, GitHub App setup, CLI authentication, webhook wiring, and **Raspberry Pi** notes.
 - **[Architecture & Decisions](architecture.md)** — Component trust boundaries, debate and case state machines, follow-up reviews, safety guardrails, and a summary of key architectural decisions.
-- **[Configuration & Operations](configuration.md)** — Environment variables, `council.config.yaml` options, HTTP routes, health checks, upgrades, and recovery.
+- **[Configuration & Operations](configuration.md)** — Environment variables, `verdict.config.yaml` options, HTTP routes, health checks, upgrades, and recovery.
 - **[Contributing & Releasing](contributing.md)** — Local dev checks, cutting a release with `scripts/release.sh`, and the GHCR release workflow.
 - **[Domain Glossary](../GLOSSARY.md)** — Exact project terms (case, claim, turn, deadlock, ruling, verdict, stenographer, carried claim, etc.).
 - **Architecture Decision Records (ADRs)**:

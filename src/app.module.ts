@@ -4,13 +4,13 @@ import { ScheduleModule } from '@nestjs/schedule';
 
 import { AdaptersModule } from './adapters/adapters.module.js';
 import { CasesModule } from './cases/cases.module.js';
-import { CouncilConfigModule } from './config/council-config.module.js';
-import { CouncilModule } from './council/council.module.js';
+import { VerdictConfigModule } from './config/verdict-config.module.js';
+import { VerdictModule } from './verdict/verdict.module.js';
 import { GitModule } from './git/git.module.js';
 import { GitHubModule } from './github/github.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
-import { CouncilQueueModule } from './queue/council-queue.module.js';
+import { VerdictQueueModule } from './queue/verdict-queue.module.js';
 import { SchedulerModule } from './scheduler/scheduler.module.js';
 import { WebhookModule } from './webhook/webhook.module.js';
 
@@ -19,12 +19,12 @@ import { WebhookModule } from './webhook/webhook.module.js';
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
     PrismaModule,
-    CouncilConfigModule,
+    VerdictConfigModule,
     AdaptersModule,
     GitModule,
     GitHubModule,
-    CouncilModule,
-    CouncilQueueModule,
+    VerdictModule,
+    VerdictQueueModule,
     SchedulerModule,
     WebhookModule,
     CasesModule,

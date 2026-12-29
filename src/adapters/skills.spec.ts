@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 
-import { CouncilConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
-const { roles } = parse(readFileSync('council.config.yaml', 'utf8')) as CouncilConfig;
+const { roles } = parse(readFileSync('verdict.config.yaml', 'utf8')) as VerdictConfig;
 
 function readSkill(role: keyof typeof roles): string {
   return readFileSync(roles[role].skill_path, 'utf8');

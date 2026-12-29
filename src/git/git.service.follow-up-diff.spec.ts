@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { git, gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
@@ -11,10 +11,10 @@ const caseId = 900000022;
 
 let remote: ReturnType<typeof gitRemote>;
 
-// /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
+// /tmp/merge-verdict is shared with a running `npm run dev`, so only this case's folders are removed.
 const ownFolder = new RegExp(`^case-${caseId}-`);
 
-const serviceWith = (diff: Partial<CouncilConfig['diff']> = {}): GitService =>
+const serviceWith = (diff: Partial<VerdictConfig['diff']> = {}): GitService =>
   new GitService({
     diff: {
       ignore_globs: ['**/dist/**'],
@@ -22,7 +22,7 @@ const serviceWith = (diff: Partial<CouncilConfig['diff']> = {}): GitService =>
       context_lines: 3,
       ...diff,
     },
-  } as CouncilConfig);
+  } as VerdictConfig);
 
 /** Pushed in this order, so a force push of `headSha` drops the earlier head from the PR ref. */
 const clonePullRequest = async (baseSha: string, previousHeadSha: string, headSha: string) => {
@@ -67,7 +67,7 @@ const followUp = async (
   baseSha: string,
   previousHeadSha: string,
   headSha: string,
-  config: Partial<CouncilConfig['diff']> = {}
+  config: Partial<VerdictConfig['diff']> = {}
 ) => {
   const directory = await clonePullRequest(baseSha, previousHeadSha, headSha);
 

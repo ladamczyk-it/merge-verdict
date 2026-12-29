@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { RetryableError } from '#src/common/retryable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { cloneFolders, git, gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
@@ -13,7 +13,7 @@ const caseId = 900000021;
 let remote: ReturnType<typeof gitRemote>;
 let service: GitService;
 
-// /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
+// /tmp/merge-verdict is shared with a running `npm run dev`, so only this case's folders are removed.
 const ownFolder = new RegExp(`^case-${caseId}-`);
 
 // Pushed in this order, so the force push of `headSha` drops the earlier head from the PR ref.
@@ -48,7 +48,7 @@ describe('GitService checkout with an earlier head', () => {
     removeCloneFolders(ownFolder);
     remote = gitRemote();
     process.env = { ...originalEnv, PATH: remote.path };
-    service = new GitService({} as CouncilConfig);
+    service = new GitService({} as VerdictConfig);
   });
 
   afterEach(() => {

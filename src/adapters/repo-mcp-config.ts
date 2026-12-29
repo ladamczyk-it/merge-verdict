@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { RoleConfig } from '#src/config/council-config.dto.js';
+import type { RoleConfig } from '#src/config/verdict-config.dto.js';
 
 interface RepoMcpConfig {
   mcpServers: { repo: { command: string; args: string[] } };

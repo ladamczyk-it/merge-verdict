@@ -6,7 +6,7 @@ import { RetryableError } from '#src/common/retryable-error.js';
 import { createOctokit } from './create-octokit.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 import type { SubmittedReview } from './pull-request-comments.js';
 
@@ -31,7 +31,7 @@ const addReview = (
   viewerDidAuthor = true
 ) => github.reviews.push({ id, state, viewerDidAuthor, fullDatabaseId: '1', body: 'Review' });
 
-const dismiss = () => service.dismissBlockingReviews(councilCase, 'Superseded by Case 13');
+const dismiss = () => service.dismissBlockingReviews(reviewCase, 'Superseded by Case 13');
 
 const mutations = () =>
   github.requests
@@ -41,7 +41,7 @@ const mutations = () =>
 const dismissedIds = () => mutations().map((body) => body?.variables?.reviewId);
 
 describe('dismissBlockingReviews', () => {
-  it("dismisses the council's own blocking review with the given message", async () => {
+  it("dismisses the court's own blocking review with the given message", async () => {
     addReview('review-1');
 
     await dismiss();
@@ -58,9 +58,9 @@ describe('dismissBlockingReviews', () => {
 
   it.each([
     { name: "somebody else's blocking review", state: 'CHANGES_REQUESTED', isOwn: false },
-    { name: "the council's comment", state: 'COMMENTED', isOwn: true },
-    { name: "the council's approval", state: 'APPROVED', isOwn: true },
-    { name: "the council's dismissed review", state: 'DISMISSED', isOwn: true },
+    { name: "the court's comment", state: 'COMMENTED', isOwn: true },
+    { name: "the court's approval", state: 'APPROVED', isOwn: true },
+    { name: "the court's dismissed review", state: 'DISMISSED', isOwn: true },
   ] as const)('leaves $name alone', async ({ state, isOwn }) => {
     addReview('review-1', state, isOwn);
 
@@ -130,8 +130,8 @@ describe('dismissBlockingReviews', () => {
     expect(dismissedIds()).toStrictEqual(['review-1']);
   });
 
-  it('dismisses a blocking review the council submitted', async () => {
-    const reviewId = await service.submitReview(councilCase, 'REQUEST_CHANGES', 'Case 12');
+  it('dismisses a blocking review the court submitted', async () => {
+    const reviewId = await service.submitReview(reviewCase, 'REQUEST_CHANGES', 'Case 12');
 
     await dismiss();
 

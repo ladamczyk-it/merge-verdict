@@ -10,8 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { DocketService } from '#src/council/docket.service.js';
-import { CouncilQueue } from '#src/queue/council-queue.js';
+import { DocketService } from '#src/verdict/docket.service.js';
+import { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 import { toCaseDetails, toCaseListItem } from './case-response.js';
 import { CaseIdParam, ListCasesQuery } from './cases.dto.js';
@@ -24,7 +24,7 @@ import type { CaseDetails, CaseListItem } from './case-response.js';
 export class CasesController {
   constructor(
     private readonly docket: DocketService,
-    private readonly queue: CouncilQueue
+    private readonly queue: VerdictQueue
   ) {}
 
   @Get()

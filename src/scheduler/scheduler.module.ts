@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 
-import { CouncilModule } from '#src/council/council.module.js';
-import { CouncilQueueModule } from '#src/queue/council-queue.module.js';
+import { VerdictModule } from '#src/verdict/verdict.module.js';
+import { VerdictQueueModule } from '#src/queue/verdict-queue.module.js';
 
 import { RetrySweeperService } from './retry-sweeper.service.js';
 
 @Module({
-  imports: [CouncilModule, CouncilQueueModule],
+  imports: [VerdictModule, VerdictQueueModule],
   providers: [RetrySweeperService],
 })
 export class SchedulerModule {}

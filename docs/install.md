@@ -1,6 +1,6 @@
 # Installation Guide
 
-This guide walks through installing PR Council with **Docker Compose** on Linux, including specific notes for running it on a **Raspberry Pi**.
+This guide walks through installing Merge Verdict with **Docker Compose** on Linux, including specific notes for running it on a **Raspberry Pi**.
 
 ## Prerequisites
 
@@ -14,7 +14,7 @@ This guide walks through installing PR Council with **Docker Compose** on Linux,
 
 ## 1. Create and install the GitHub App
 
-PR Council authenticates strictly as a GitHub App so it posts as `<app-name>[bot]`. Personal access tokens (`GITHUB_TOKEN`) are not supported.
+Merge Verdict authenticates strictly as a GitHub App so it posts as `<app-name>[bot]`. Personal access tokens (`GITHUB_TOKEN`) are not supported.
 
 1. Go to GitHub: **Settings → Developer settings → GitHub Apps → New GitHub App**.
 2. Set the **Webhook URL** (can be updated later once your tunnel/proxy is running) to `https://<your-public-host>/webhooks/github`.
@@ -38,13 +38,13 @@ PR Council authenticates strictly as a GitHub App so it posts as `<app-name>[bot
    Reinstalling the App gives a new Installation ID, so update the list after a reinstall.
 
 > [!TIP]
-> On every reviewed repository, enable **Dismiss stale pull request approvals when new commits are pushed** under branch protection rules. PR Council does not manually withdraw an earlier approval when new commits arrive.
+> On every reviewed repository, enable **Dismiss stale pull request approvals when new commits are pushed** under branch protection rules. Merge Verdict does not manually withdraw an earlier approval when new commits arrive.
 
 ## 2. Clone the repo and configure `.env`
 
 ```bash
-git clone <repo-url> pr-council
-cd pr-council
+git clone <repo-url> merge-verdict
+cd merge-verdict
 cp .env.example .env
 ```
 
@@ -52,8 +52,8 @@ Edit `.env` and fill in your GitHub App credentials while keeping the container 
 
 ```dotenv
 PORT=3000
-DATABASE_URL="file:/data/pr-council.db"
-COUNCIL_CONFIG_PATH=./council.config.yaml
+DATABASE_URL="file:/data/merge-verdict.db"
+VERDICT_CONFIG_PATH=./verdict.config.yaml
 
 GITHUB_WEBHOOK_SECRET=your_webhook_secret
 GITHUB_APP_ID=123456
@@ -102,13 +102,13 @@ The container stores its own logins in `data/claude` and `data/agy`, separate fr
 ### Claude Code
 
 ```bash
-docker compose run --rm pr-council claude auth login
+docker compose run --rm merge-verdict claude auth login
 ```
 
 Open the printed URL in any browser (e.g., on your laptop), sign in, and paste the authorization code back into the terminal. Verify it:
 
 ```bash
-docker compose run --rm pr-council claude auth status
+docker compose run --rm merge-verdict claude auth status
 ```
 
 Expect `"loggedIn": true`. Note the `loginExpiresAt` field (roughly 4 weeks out) and re-run `claude auth login` before it expires.
@@ -116,20 +116,20 @@ Expect `"loggedIn": true`. Note the `loginExpiresAt` field (roughly 4 weeks out)
 ### Antigravity (`agy`)
 
 ```bash
-docker compose run --rm pr-council agy login --no-browser
+docker compose run --rm merge-verdict agy login --no-browser
 ```
 
 Open the printed URL in a browser, sign in, and paste the code back. Verify it:
 
 ```bash
-docker compose run --rm pr-council agy login --status
+docker compose run --rm merge-verdict agy login --status
 ```
 
 Expect `Signed in`.
 
 ## 5. Pull and start the service
 
-PR Council is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/pr-council` (currently `0.1.0`; see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
+Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict` (currently `0.1.0`; see [ADR 0004](adr/0004-release-as-multi-arch-ghcr-image-with-compose.md)).
 
 If the GHCR package is **private**, log in once with a GitHub token that has `read:packages`:
 
@@ -146,7 +146,7 @@ docker compose up -d
 
 To build from local source instead (e.g., for a custom host UID/GID or unreleased changes), run `docker compose up -d --build`.
 
-Startup automatically applies pending SQLite migrations (`node build/src/prisma/migrate.js`) to create/update `/data/pr-council.db`.
+Startup automatically applies pending SQLite migrations (`node build/src/prisma/migrate.js`) to create/update `/data/merge-verdict.db`.
 
 Check the container and health endpoint:
 
@@ -177,7 +177,7 @@ Make sure your reverse proxy or tunnel forwards **only** `/webhooks/github` to `
 
 ## Raspberry Pi notes
 
-PR Council runs cleanly on a Raspberry Pi as long as you account for architecture, memory, and headless access:
+Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architecture, memory, and headless access:
 
 1. **Architecture check for `agy`**:
    The Docker image uses `node:24-slim` (Debian, glibc), which provides multi-arch builds for both `amd64` and `arm64`. Confirm your Pi's architecture:
@@ -195,7 +195,7 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
    Default Raspberry Pi OS users are typically `1000:1000`, matching the container. Still verify with `id -u` and `id -g`.
 
 4. **`tmpfs` and RAM**:
-   `docker-compose.yml` mounts `/tmp/pr-council` as a `tmpfs` (RAM-backed filesystem) for fast, ephemeral PR clones. On a Pi with 2–4 GB RAM, reviewing very large repositories (PR Council caps clones at 1 GiB / 100,000 tree entries) can exhaust memory. If needed, lower the clone size limits or watch RAM with `free -h` during your first review.
+   `docker-compose.yml` mounts `/tmp/merge-verdict` as a `tmpfs` (RAM-backed filesystem) for fast, ephemeral PR clones. On a Pi with 2–4 GB RAM, reviewing very large repositories (Merge Verdict caps clones at 1 GiB / 100,000 tree entries) can exhaust memory. If needed, lower the clone size limits or watch RAM with `free -h` during your first review.
 
 5. **Inspecting `/cases` remotely**:
    The container binds only to `127.0.0.1:3000` on the Pi, and `LocalHostGuard` only accepts `Host` headers of `localhost`, `127.0.0.1`, or `[::1]`. To inspect cases from your laptop, use SSH port forwarding:
@@ -207,7 +207,7 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
    ```
 
 6. **Slow networks / CPU**:
-   Pulling the prebuilt GHCR image is much faster than building locally on a Pi. Runtime CPU/RAM usage is low because the heavy LLM inference happens remotely on Anthropic/Google servers. If CLI calls time out on a slow connection, raise `retry.cli_timeout_seconds` in `council.config.yaml` (maximum `480`).
+   Pulling the prebuilt GHCR image is much faster than building locally on a Pi. Runtime CPU/RAM usage is low because the heavy LLM inference happens remotely on Anthropic/Google servers. If CLI calls time out on a slow connection, raise `retry.cli_timeout_seconds` in `verdict.config.yaml` (maximum `480`).
 
 7. **Boot persistence**:
    `docker-compose.yml` sets `restart: unless-stopped`, so the container comes back automatically after a Pi reboot once Docker starts.
@@ -217,13 +217,13 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
 1. Open a small test pull request on an installed repository using a user account that has **write access** (not a draft, not a bot).
 2. Watch logs:
    ```bash
-   docker compose logs -f pr-council
+   docker compose logs -f merge-verdict
    ```
 3. Inspect the case locally:
    ```bash
    curl -s http://127.0.0.1:3000/cases | head -c 500
    ```
-4. Confirm PR Council opens inline review threads (if any claims are raised) and posts a single final review titled `Approved by the Council`, `Changes requested by the Council`, or `Reviewed by the Council without approval`.
+4. Confirm Merge Verdict opens inline review threads (if any claims are raised) and posts a single final review titled `Approved by Merge Verdict`, `Changes requested by Merge Verdict`, or `Reviewed by Merge Verdict without approval`.
 
 ## Troubleshooting
 
@@ -232,14 +232,14 @@ PR Council runs cleanly on a Raspberry Pi as long as you account for architectur
 | Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                 |
 | Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, author is not a bot and has write access.                                                                                                |
 | Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list. |
-| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm pr-council claude auth login` and restart.                                                                                                                                                                                         |
-| `agy` fails with auth error                | Run `docker compose run --rm pr-council agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                      |
-| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `council.config.yaml`.                                                                                                                                                          |
+| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                      |
+| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                   |
+| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                          |
 | Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                        |
 
 ## Local development (without Docker)
 
-For hacking on PR Council locally (requires Node 24 from `.nvmrc`):
+For hacking on Merge Verdict locally (requires Node 24 from `.nvmrc`):
 
 ```bash
 nvm use

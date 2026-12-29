@@ -6,9 +6,9 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
-const { headSha } = councilCase;
+const { headSha } = reviewCase;
 const claim = {
   code: 'C1',
   severity: 'BLOCKER',
@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe('openThread request', () => {
   it('posts a one-line anchor on the right side', async () => {
-    await service.openThread(councilCase, claim, lineAnchor);
+    await service.openThread(reviewCase, claim, lineAnchor);
 
     expect(github.posts()).toStrictEqual([
       {
@@ -51,7 +51,7 @@ describe('openThread request', () => {
   });
 
   it('posts a range with its first line', async () => {
-    await service.openThread(councilCase, claim, { ...lineAnchor, endLine: 12 });
+    await service.openThread(reviewCase, claim, { ...lineAnchor, endLine: 12 });
 
     expect(github.posts()[0].body).toStrictEqual({
       body: expect.any(String),
@@ -65,7 +65,7 @@ describe('openThread request', () => {
   });
 
   it('posts a file anchor without any line field', async () => {
-    await service.openThread(councilCase, claim, { type: 'file', path: 'src/a.ts' });
+    await service.openThread(reviewCase, claim, { type: 'file', path: 'src/a.ts' });
 
     expect(github.posts()[0].body).toStrictEqual({
       body: expect.any(String),
@@ -90,19 +90,19 @@ describe('openThread result', () => {
     github.threads.push(...otherThreads(earlierThreads));
     github.nextCommentId = 9007199254740993n;
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual({
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual({
       rootCommentId: 9007199254740993n,
       threadId: 'thread-9007199254740993',
     });
   });
 });
 
-const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=1 -->';
+const marker = '<!-- merge-verdict:case=12-1766480000000:claim=C1:turn=1 -->';
 const postedBody = (post = 0) => github.posts()[post].body?.body as string;
 
 describe('openThread body', () => {
   it('starts with the claim on one line and ends with the marker', async () => {
-    await service.openThread(councilCase, { ...claim, title: 'Total\nis  wrong' }, lineAnchor);
+    await service.openThread(reviewCase, { ...claim, title: 'Total\nis  wrong' }, lineAnchor);
 
     expect(postedBody()).toBe(
       `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
@@ -110,7 +110,7 @@ describe('openThread body', () => {
   });
 
   it('defuses a mention in the objection', async () => {
-    await service.openThread(councilCase, { ...claim, objection: 'Ask @octocat.' }, lineAnchor);
+    await service.openThread(reviewCase, { ...claim, objection: 'Ask @octocat.' }, lineAnchor);
 
     expect(postedBody()).toContain('Ask @\u200Boctocat.');
   });
@@ -123,7 +123,7 @@ describe('openThread refused anchor', () => {
   it('posts one file comment with the same marker and the lines', async () => {
     github.refuse(422);
 
-    await expect(service.openThread(councilCase, rangeClaim, rangeAnchor)).resolves.toStrictEqual({
+    await expect(service.openThread(reviewCase, rangeClaim, rangeAnchor)).resolves.toStrictEqual({
       rootCommentId: 1000n,
       threadId: 'thread-1000',
     });
@@ -142,7 +142,7 @@ describe('openThread file anchor lines', () => {
   const fileAnchor = { type: 'file' as const, path: 'src/a.ts' };
 
   it('names the one line of the claim', async () => {
-    await service.openThread(councilCase, claim, fileAnchor);
+    await service.openThread(reviewCase, claim, fileAnchor);
 
     expect(postedBody()).toBe(
       `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nLine 10\n\nThe sum skips the last item.\n\n${marker}`
@@ -150,7 +150,7 @@ describe('openThread file anchor lines', () => {
   });
 
   it('names no line for a claim without lines', async () => {
-    await service.openThread(councilCase, { ...claim, startLine: null, endLine: null }, fileAnchor);
+    await service.openThread(reviewCase, { ...claim, startLine: null, endLine: null }, fileAnchor);
 
     expect(postedBody()).toBe(
       `🔍 Prosecutor\n\n**C1 (BLOCKER): Total is wrong**\n\nThe sum skips the last item.\n\n${marker}`
@@ -163,7 +163,7 @@ describe('openThread refused post', () => {
     github.refuse(422);
     github.refuse(422);
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(GitHubError);
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).rejects.toThrow(GitHubError);
     expect(github.posts()).toHaveLength(2);
   });
 
@@ -171,16 +171,14 @@ describe('openThread refused post', () => {
     github.refuse(422);
     const fileAnchor = { type: 'file' as const, path: 'src/a.ts' };
 
-    await expect(service.openThread(councilCase, claim, fileAnchor)).rejects.toThrow(GitHubError);
+    await expect(service.openThread(reviewCase, claim, fileAnchor)).rejects.toThrow(GitHubError);
     expect(github.posts()).toHaveLength(1);
   });
 
   it('does not fall back after a 500', async () => {
     github.refuse(500);
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(
-      RetryableError
-    );
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).rejects.toThrow(RetryableError);
     expect(github.posts()).toHaveLength(1);
   });
 });
@@ -199,28 +197,28 @@ describe('openThread called again', () => {
     ['with the thread on page 2', () => github.threads.push(...otherThreads(100))],
   ])('posts nothing and returns the same ids %s', async (_name, arrange) => {
     arrange();
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
     const posts = github.posts().length;
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
 
     expect(github.posts()).toHaveLength(posts);
   });
 
   it('ignores whitespace after the marker', async () => {
-    await service.openThread(councilCase, claim, lineAnchor);
+    await service.openThread(reviewCase, claim, lineAnchor);
     github.threads[0].comments[0].body += ' \r\n\n';
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
 
     expect(github.posts()).toHaveLength(1);
   });
 
   it('finds its comment behind 100 others in the thread', async () => {
-    await service.openThread(councilCase, claim, lineAnchor);
+    await service.openThread(reviewCase, claim, lineAnchor);
     github.threads[0].comments.unshift(...Array.from({ length: 100 }, (_, i) => ownReply(i + 1)));
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual(newIds);
 
     expect(github.posts()).toHaveLength(1);
   });
@@ -234,7 +232,7 @@ describe('openThread with a marker that does not count', () => {
     const comments = [{ fullDatabaseId: '1', body, viewerDidAuthor }];
     github.threads.push({ id: 'other', comments });
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).resolves.toStrictEqual({
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).resolves.toStrictEqual({
       rootCommentId: 1000n,
       threadId: 'thread-1000',
     });
@@ -244,8 +242,8 @@ describe('openThread with a marker that does not count', () => {
 
 describe('openThread marker identity', () => {
   it('ignores the marker of an earlier case with the same id', async () => {
-    await service.openThread(councilCase, claim, lineAnchor);
-    const recreated = { ...councilCase, createdAt: new Date(1766480000001) };
+    await service.openThread(reviewCase, claim, lineAnchor);
+    const recreated = { ...reviewCase, createdAt: new Date(1766480000001) };
 
     await expect(service.openThread(recreated, claim, lineAnchor)).resolves.toMatchObject({
       rootCommentId: 1001n,
@@ -273,7 +271,7 @@ describe('openThread marker identity', () => {
 
       expect(github.posts()).toHaveLength(1);
       expect(postedBody().split('\n').at(-1)).toBe(
-        `<!-- pr-council:case=${saved.id}-${saved.createdAt.getTime()}:claim=C1:turn=1 -->`
+        `<!-- merge-verdict:case=${saved.id}-${saved.createdAt.getTime()}:claim=C1:turn=1 -->`
       );
     } finally {
       await prisma.$disconnect();
@@ -285,9 +283,7 @@ describe('openThread after a successful post', () => {
   it('asks for a retry when the new comment is not listed yet', async () => {
     github.answerPost('{"id":5}', false);
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(
-      RetryableError
-    );
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).rejects.toThrow(RetryableError);
   });
 
   it.each([
@@ -296,15 +292,13 @@ describe('openThread after a successful post', () => {
   ])('asks for a retry after a success answer with %s', async (_name, text) => {
     github.answerPost(text, true);
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(
-      RetryableError
-    );
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).rejects.toThrow(RetryableError);
   });
 });
 
 describe('openThread listing', () => {
   it('asks for the threads of the case pull request', async () => {
-    await service.openThread(councilCase, claim, lineAnchor);
+    await service.openThread(reviewCase, claim, lineAnchor);
 
     expect(github.requests[0].body?.variables).toStrictEqual({
       owner: 'acme',
@@ -316,8 +310,6 @@ describe('openThread listing', () => {
   it('asks for a retry when the listing comes back empty', async () => {
     github.graphqlAnswers.push(new Response(''));
 
-    await expect(service.openThread(councilCase, claim, lineAnchor)).rejects.toThrow(
-      RetryableError
-    );
+    await expect(service.openThread(reviewCase, claim, lineAnchor)).rejects.toThrow(RetryableError);
   });
 });

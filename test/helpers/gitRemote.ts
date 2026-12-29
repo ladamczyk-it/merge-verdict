@@ -19,7 +19,7 @@ interface GitCall {
 
 const originalPath = process.env.PATH ?? '';
 
-export const clonesRoot = '/tmp/pr-council';
+export const clonesRoot = '/tmp/merge-verdict';
 
 export const cloneFolders = (names: RegExp): string[] =>
   existsSync(clonesRoot) ? readdirSync(clonesRoot).filter((name) => names.test(name)) : [];

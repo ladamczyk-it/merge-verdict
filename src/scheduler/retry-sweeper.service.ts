@@ -3,9 +3,9 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 
 import { messageOf } from '#src/common/message-of.js';
-import { CouncilConfig } from '#src/config/council-config.dto.js';
-import { DocketService } from '#src/council/docket.service.js';
-import { CouncilQueue } from '#src/queue/council-queue.js';
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import { DocketService } from '#src/verdict/docket.service.js';
+import { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 @Injectable()
 export class RetrySweeperService implements OnApplicationBootstrap {
@@ -13,8 +13,8 @@ export class RetrySweeperService implements OnApplicationBootstrap {
 
   constructor(
     private readonly docket: DocketService,
-    private readonly queue: CouncilQueue,
-    private readonly config: CouncilConfig,
+    private readonly queue: VerdictQueue,
+    private readonly config: VerdictConfig,
     private readonly schedulerRegistry: SchedulerRegistry
   ) {}
 

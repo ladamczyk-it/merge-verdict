@@ -5,7 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 import { jest } from '@jest/globals';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { UnreviewableError } from '#src/common/unreviewable-error.js';
-import type { CouncilConfig } from '#src/config/council-config.dto.js';
+import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 import { cloneFolders, git, gitRemote, removeCloneFolders } from '../../test/helpers/gitRemote.js';
 import { GitService } from './git.service.js';
@@ -16,7 +16,7 @@ const caseId = 900000002;
 let remote: ReturnType<typeof gitRemote>;
 let service: GitService;
 
-// /tmp/pr-council is shared with a running `npm run dev`, so only this case's folders are removed.
+// /tmp/merge-verdict is shared with a running `npm run dev`, so only this case's folders are removed.
 const ownFolder = new RegExp(`^case-${caseId}-`);
 
 const publish = (baseSha: string, headSha: string) => {
@@ -57,7 +57,7 @@ describe('GitService checkout merge base', () => {
     removeCloneFolders(ownFolder);
     remote = gitRemote();
     process.env = { ...originalEnv, PATH: remote.path };
-    service = new GitService({} as CouncilConfig);
+    service = new GitService({} as VerdictConfig);
   });
 
   afterEach(() => {

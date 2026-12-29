@@ -2,7 +2,7 @@
 
 ## Project
 
-PR Council reviews GitHub pull requests with a debate between AI roles (prosecutor, attorney, judge). It runs the Claude Code and Antigravity CLIs on the user's subscriptions. NestJS 12, Prisma 7 on SQLite. The `Case` table is the queue; `CouncilQueue` runs due cases in-process, one at a time.
+Merge Verdict reviews GitHub pull requests with a debate between AI roles (prosecutor, attorney, judge). It runs the Claude Code and Antigravity CLIs on the user's subscriptions. NestJS 12, Prisma 7 on SQLite. The `Case` table is the queue; `VerdictQueue` runs due cases in-process, one at a time.
 
 - `plans/specification.md`, extended by `plans/specification-v0.2.0.md` (local, not in git): what to build.
 - `plans/index.md` (local, not in git): build order, and decisions that override the specification. Read it first.
@@ -26,7 +26,7 @@ Same as trackbook-be:
 
 - Pure ESM. Every relative import ends in `.js`. Aliases are `#src/*` and `#generated/prisma/*`, declared in `package.json` and mirrored in `jest.config.js`. Never edit `prisma/client`.
 - In specs, the `jest` object needs `import { jest } from '@jest/globals'`; add that package when the first spec needs it.
-- `PrismaModule` and `CouncilConfigModule` are global. Inject `PrismaService` or `CouncilConfig`; don't provide them again.
+- `PrismaModule` and `VerdictConfigModule` are global. Inject `PrismaService` or `VerdictConfig`; don't provide them again.
 - External data (YAML, CLI output, webhook fields) goes through `parseAndValidate` in `src/common/validate-dto.ts`.
 - `test/helpers/getApp.ts` mirrors `src/main.ts`. Change both together.
 - Unit specs sit next to the code; e2e specs are `test/*.e2e-spec.ts`.

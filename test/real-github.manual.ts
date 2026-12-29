@@ -1,6 +1,6 @@
 // Checks what only GitHub can show, by posting to a throwaway pull request. Run it by hand: it
 // writes comments and a review and deletes one comment, so `npm test` leaves it out:
-//   REAL_GITHUB_REPO=owner/pr-council-test REAL_GITHUB_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-github.manual.ts$'
+//   REAL_GITHUB_REPO=owner/merge-verdict-test REAL_GITHUB_PR=1 NODE_OPTIONS=--experimental-vm-modules node --env-file=.env node_modules/jest/bin/jest.js --testRegex 'real-github.manual.ts$'
 // The login comes from .env: GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY and GITHUB_APP_INSTALLATION_ID.
 // Give the App Pull requests and Contents read and write: with a personal token, GitHub refused to
 // resolve a thread without Contents write. Run with an App on 2026-12-26: all checks passed. The
@@ -71,7 +71,7 @@ const codeBlocks = (html: string): string[] => html.match(/<pre\b[\s\S]*?<\/pre>
 describe('real GitHub', () => {
   let octokit: ReturnType<ReturnType<typeof createOctokit>['for']>;
   let service: GitHubService;
-  let councilCase: Parameters<GitHubService['openThread']>[0];
+  let reviewCase: Parameters<GitHubService['openThread']>[0];
   let pull: { owner: string; repo: string; pull_number: number };
   let path: string;
   let line: number;
@@ -79,7 +79,7 @@ describe('real GitHub', () => {
 
   const open = (code: string, objection: string, atLine = line) =>
     service.openThread(
-      councilCase,
+      reviewCase,
       {
         code,
         severity: 'low',
@@ -104,7 +104,7 @@ describe('real GitHub', () => {
   const renderRaw = async (body: string): Promise<string> => {
     const { data } = await octokit.rest.pulls.createReviewComment({
       ...pull,
-      commit_id: councilCase.headSha,
+      commit_id: reviewCase.headSha,
       path,
       line,
       side: 'RIGHT',
@@ -118,12 +118,12 @@ describe('real GitHub', () => {
   // Posts model text as the service does.
   const render = (code: string, text: string): Promise<string> =>
     renderRaw(
-      buildBody(text, `<!-- pr-council:manual=${councilCase.createdAt.getTime()}:${code} -->`)
+      buildBody(text, `<!-- merge-verdict:manual=${reviewCase.createdAt.getTime()}:${code} -->`)
     );
 
   const replyToFirst = (turn: number) =>
     service.reply(
-      councilCase,
+      reviewCase,
       { code: 'C1', githubRootCommentId: first.rootCommentId, githubThreadId: first.threadId },
       turn,
       `reply of turn ${turn}`
@@ -139,7 +139,7 @@ describe('real GitHub', () => {
 
     const { data } = await octokit.rest.pulls.get(pull);
     // The creation time goes into every marker, so no run finds the comments of another.
-    councilCase = {
+    reviewCase = {
       id: 1,
       createdAt: new Date(),
       repo,
@@ -164,9 +164,9 @@ describe('real GitHub', () => {
     const username = data.user.login;
 
     const hasWriteAccess = await service.hasWriteAccess(
-      councilCase.repo,
+      reviewCase.repo,
       username,
-      councilCase.installationId
+      reviewCase.installationId
     );
     print('write access', { username, hasWriteAccess });
 
@@ -176,7 +176,7 @@ describe('real GitHub', () => {
   it('reads the same pull request state as REST does', async () => {
     const { data } = await octokit.rest.pulls.get(pull);
 
-    const state = await service.readPullRequestState(councilCase);
+    const state = await service.readPullRequestState(reviewCase);
     print('pull request state', state);
 
     expect(state).toStrictEqual({
@@ -193,7 +193,7 @@ describe('real GitHub', () => {
     await expect(readComment(first.rootCommentId)).resolves.toMatchObject({ subject_type: 'line' });
 
     // The service returns the first marked comment, so only the listing shows a second post.
-    const marker = `case=1-${councilCase.createdAt.getTime()}:claim=C1:turn=1 `;
+    const marker = `case=1-${reviewCase.createdAt.getTime()}:claim=C1:turn=1 `;
     const comments = await octokit.paginate(octokit.rest.pulls.listReviewComments, pull);
 
     expect(comments.filter(({ body }) => body.includes(marker))).toHaveLength(1);
@@ -232,12 +232,12 @@ describe('real GitHub', () => {
   it('shows the note and the marker as code in an open fence that buildBody does not touch', async () => {
     const note = 'control note inside the open fence';
     const html = await renderRaw(
-      `\`\`\`\n${note}\n\n<!-- pr-council:manual=${councilCase.createdAt.getTime()}:control -->`
+      `\`\`\`\n${note}\n\n<!-- merge-verdict:manual=${reviewCase.createdAt.getTime()}:control -->`
     );
     print('open fence control comment', html);
 
     const inCode = codeBlocks(html).some(
-      (block) => block.includes(note) && block.includes('pr-council:manual=')
+      (block) => block.includes(note) && block.includes('merge-verdict:manual=')
     );
     expect(inCode).toBe(true);
   });
@@ -246,7 +246,7 @@ describe('real GitHub', () => {
     const html = await render('unclosed', `\`\`\`\n${'a\n'.repeat(35_000)}`);
     print('open fence of 35,000 lines', html.slice(-500));
 
-    expect(html).not.toContain('pr-council:manual=');
+    expect(html).not.toContain('merge-verdict:manual=');
     expect(html).toContain('[shortened]');
     expect(codeBlocks(html).some((block) => block.includes('[shortened]'))).toBe(false);
   });
@@ -255,7 +255,7 @@ describe('real GitHub', () => {
     const html = await render('quoted', '> ```\n> quoted code');
     print('open quoted fence', html);
 
-    expect(html).not.toContain('pr-council:manual=');
+    expect(html).not.toContain('merge-verdict:manual=');
   });
 
   it('resolves, resolves again and reopens without an error', async () => {
@@ -281,14 +281,14 @@ describe('real GitHub', () => {
   it('keeps the block after a later comment review', async () => {
     blockingReviewId = Number(
       await service.submitReview(
-        { ...councilCase, id: 2 },
+        { ...reviewCase, id: 2 },
         'REQUEST_CHANGES',
         'manual check: blocking review'
       )
     );
     const commentReviewId = Number(
       await service.submitReview(
-        { ...councilCase, id: 3 },
+        { ...reviewCase, id: 3 },
         'COMMENT',
         'manual check: later comment review'
       )
@@ -308,7 +308,7 @@ describe('real GitHub', () => {
 
   // Fails if GitHub refuses the App the dismissal of its own review: the service only warns.
   it('dismisses its own blocking review', async () => {
-    await service.dismissBlockingReviews(councilCase, 'manual check: dismissed');
+    await service.dismissBlockingReviews(reviewCase, 'manual check: dismissed');
 
     const reviews = await listReviews();
     const seen = reviews.find(({ id }) => id === blockingReviewId);
@@ -337,12 +337,12 @@ describe('real GitHub', () => {
   });
 
   it('submits the final review once', async () => {
-    const submit = () => service.submitReview(councilCase, 'COMMENT', 'manual check: final review');
+    const submit = () => service.submitReview(reviewCase, 'COMMENT', 'manual check: final review');
     const reviewId = await submit();
 
     await expect(submit()).resolves.toBe(reviewId);
 
-    const marker = `case=1-${councilCase.createdAt.getTime()}:final `;
+    const marker = `case=1-${reviewCase.createdAt.getTime()}:final `;
     const reviews = await octokit.paginate(octokit.rest.pulls.listReviews, pull);
 
     expect(reviews.filter(({ body }) => body.includes(marker))).toHaveLength(1);

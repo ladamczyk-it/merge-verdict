@@ -5,7 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { checkCliStarts } from '#src/adapters/run-cli.js';
 import { messageOf } from '#src/common/message-of.js';
-import { CouncilConfig, type RoleConfig } from '#src/config/council-config.dto.js';
+import { VerdictConfig, type RoleConfig } from '#src/config/verdict-config.dto.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
 type CheckResult = 'ok' | 'failed';
@@ -124,7 +124,7 @@ export class HealthService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly config: CouncilConfig
+    private readonly config: VerdictConfig
   ) {}
 
   async check(): Promise<HealthReport> {

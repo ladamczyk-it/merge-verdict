@@ -100,7 +100,7 @@ const fromGraphqlError = (operation: string, { errors, headers }: GraphqlError):
     : new GitHubError(message, reasonForTypes(new Set(errors.map((error) => error.type))));
 };
 
-export const toCouncilError = (operation: string, error: unknown): Error => {
+export const toVerdictError = (operation: string, error: unknown): Error => {
   const shape = error as Partial<StatusError & GraphqlError>;
 
   if (typeof shape?.status === 'number') {

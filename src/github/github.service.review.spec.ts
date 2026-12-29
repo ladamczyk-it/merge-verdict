@@ -4,10 +4,10 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 const events = ['APPROVE', 'REQUEST_CHANGES', 'COMMENT'] as const;
-const marker = '<!-- pr-council:case=12-1766480000000:final -->';
+const marker = '<!-- merge-verdict:case=12-1766480000000:final -->';
 
 let github: ReturnType<typeof fakeGitHub>;
 let service: GitHubService;
@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("submitReview on another author's pull request", () => {
   it.each(events)('sends %s as it is, on the head commit', async (event) => {
-    await service.submitReview(councilCase, event, 'Case 12');
+    await service.submitReview(reviewCase, event, 'Case 12');
 
     expect(github.posts()).toStrictEqual([
       {
@@ -39,7 +39,7 @@ describe('submitReview on our own pull request', () => {
   it.each(events)('sends %s as COMMENT with the same body', async (event) => {
     github.isOwnPullRequest = true;
 
-    await service.submitReview(councilCase, event, 'Case 12');
+    await service.submitReview(reviewCase, event, 'Case 12');
 
     expect(github.posts().map(({ body }) => body)).toStrictEqual([
       { event: 'COMMENT', commit_id: 'a'.repeat(40), body: `Case 12\n\n${marker}` },
@@ -49,7 +49,7 @@ describe('submitReview on our own pull request', () => {
 
 describe('submitReview body', () => {
   it('sanitizes it and ends with the final marker of the case', async () => {
-    await service.submitReview(councilCase, 'COMMENT', 'Ask @octocat.');
+    await service.submitReview(reviewCase, 'COMMENT', 'Ask @octocat.');
 
     expect(github.posts()[0].body?.body).toBe(`Ask @\u200Boctocat.\n\n${marker}`);
   });
@@ -59,7 +59,7 @@ describe('submitReview result', () => {
   it('is the id of the review, exact above the safe integers', async () => {
     github.nextCommentId = 9007199254740993n;
 
-    await expect(service.submitReview(councilCase, 'COMMENT', 'Case 12')).resolves.toBe(
+    await expect(service.submitReview(reviewCase, 'COMMENT', 'Case 12')).resolves.toBe(
       9007199254740993n
     );
   });
@@ -78,10 +78,10 @@ describe('submitReview called again', () => {
     ['dismissed', 0, 'DISMISSED'],
   ])('posts nothing and returns the same id when the review is %s', async (_name, older, state) => {
     github.reviews.push(...Array.from({ length: older }, (_, index) => otherReview(index)));
-    const first = await service.submitReview(councilCase, 'APPROVE', 'Case 12');
+    const first = await service.submitReview(reviewCase, 'APPROVE', 'Case 12');
     Object.assign(github.reviews[older], { state });
 
-    await expect(service.submitReview(councilCase, 'APPROVE', 'Case 12')).resolves.toBe(first);
+    await expect(service.submitReview(reviewCase, 'APPROVE', 'Case 12')).resolves.toBe(first);
 
     expect(github.posts()).toHaveLength(1);
   });
@@ -94,7 +94,7 @@ describe('submitReview beside other reviews', () => {
   ])('ignores %s', async (_name, lastLine, viewerDidAuthor) => {
     github.reviews.push({ fullDatabaseId: '1', body: `Old.\n\n${lastLine}`, viewerDidAuthor });
 
-    await expect(service.submitReview(councilCase, 'COMMENT', 'Case 12')).resolves.toBe(1000n);
+    await expect(service.submitReview(reviewCase, 'COMMENT', 'Case 12')).resolves.toBe(1000n);
 
     expect(github.posts()).toHaveLength(1);
   });
@@ -107,7 +107,7 @@ describe('submitReview refused', () => {
   ])('throws the sorted error after one post refused with a %i', async (status, errorClass) => {
     github.refuse(status);
 
-    await expect(service.submitReview(councilCase, 'APPROVE', 'Case 12')).rejects.toThrow(
+    await expect(service.submitReview(reviewCase, 'APPROVE', 'Case 12')).rejects.toThrow(
       errorClass
     );
 
@@ -122,7 +122,7 @@ describe('submitReview after a successful post', () => {
   ])('asks for a retry after a success answer with %s', async (_name, text) => {
     github.answerPost(text, true);
 
-    await expect(service.submitReview(councilCase, 'COMMENT', 'Case 12')).rejects.toThrow(
+    await expect(service.submitReview(reviewCase, 'COMMENT', 'Case 12')).rejects.toThrow(
       RetryableError
     );
   });
@@ -130,7 +130,7 @@ describe('submitReview after a successful post', () => {
   it('asks for a retry when the new review is not listed, without posting again', async () => {
     github.answerPost('{"id":1000}', false);
 
-    await expect(service.submitReview(councilCase, 'COMMENT', 'Case 12')).rejects.toThrow(
+    await expect(service.submitReview(reviewCase, 'COMMENT', 'Case 12')).rejects.toThrow(
       RetryableError
     );
 
@@ -140,7 +140,7 @@ describe('submitReview after a successful post', () => {
 
 describe('submitReview for an unreviewable pull request', () => {
   const submit = (purpose?: 'unreviewable') =>
-    service.submitReview(councilCase, 'COMMENT', 'Case 12', purpose);
+    service.submitReview(reviewCase, 'COMMENT', 'Case 12', purpose);
 
   it('ends with the unreviewable marker and posts nothing on a repeat', async () => {
     const first = await submit('unreviewable');

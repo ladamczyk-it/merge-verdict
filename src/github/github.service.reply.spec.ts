@@ -7,10 +7,10 @@ import { createOctokit } from './create-octokit.js';
 import { GitHubError } from './github-error.js';
 import { GitHubService } from './github.service.js';
 
-import { appEnv, councilCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
+import { appEnv, reviewCase, fakeGitHub } from '../../test/helpers/fakeGitHub.js';
 
 const claim = { code: 'C1', githubRootCommentId: 500n, githubThreadId: 'thread-500' };
-const marker = '<!-- pr-council:case=12-1766480000000:claim=C1:turn=2 -->';
+const marker = '<!-- merge-verdict:case=12-1766480000000:claim=C1:turn=2 -->';
 const rootComment = { fullDatabaseId: '500', body: 'The claim.', viewerDidAuthor: true };
 
 let github: ReturnType<typeof fakeGitHub>;
@@ -31,7 +31,7 @@ const spyOnWarn = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation(
 
 describe('reply', () => {
   it('posts to the replies of the root comment, sanitized and marked', async () => {
-    await service.reply(councilCase, claim, 2, 'Ask @octocat.');
+    await service.reply(reviewCase, claim, 2, 'Ask @octocat.');
 
     expect(github.posts()).toStrictEqual([
       {
@@ -45,9 +45,9 @@ describe('reply', () => {
 
 describe('reply called again', () => {
   it('posts nothing for the same case, claim and turn', async () => {
-    await service.reply(councilCase, claim, 2, 'Rebuttal.');
+    await service.reply(reviewCase, claim, 2, 'Rebuttal.');
 
-    await service.reply(councilCase, claim, 2, 'Rebuttal.');
+    await service.reply(reviewCase, claim, 2, 'Rebuttal.');
 
     expect(github.posts()).toHaveLength(1);
   });
@@ -55,22 +55,22 @@ describe('reply called again', () => {
 
 describe('reply in a thread of another case or author', () => {
   it('posts the same claim and turn of another case in the same thread', async () => {
-    await service.reply(councilCase, claim, 2, 'Rebuttal.');
+    await service.reply(reviewCase, claim, 2, 'Rebuttal.');
 
-    await service.reply({ ...councilCase, id: 13 }, claim, 2, 'Follow-up.');
+    await service.reply({ ...reviewCase, id: 13 }, claim, 2, 'Follow-up.');
 
     expect(github.threads).toHaveLength(1);
     expect(github.threads[0].comments.map(({ body }) => body)).toStrictEqual([
       'The claim.',
       `Rebuttal.\n\n${marker}`,
-      'Follow-up.\n\n<!-- pr-council:case=13-1766480000000:claim=C1:turn=2 -->',
+      'Follow-up.\n\n<!-- merge-verdict:case=13-1766480000000:claim=C1:turn=2 -->',
     ]);
   });
 
   it('replies to a root comment another user wrote', async () => {
     github.threads[0].comments[0].viewerDidAuthor = false;
 
-    await service.reply(councilCase, claim, 2, 'Rebuttal.');
+    await service.reply(reviewCase, claim, 2, 'Rebuttal.');
 
     expect(github.posts()).toMatchObject([
       { path: '/repos/acme/shop/pulls/7/comments/500/replies' },
@@ -83,7 +83,7 @@ describe('reply to a deleted comment', () => {
     const warn = spyOnWarn();
     github.threads.length = 0;
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
 
     expect(github.posts()).toHaveLength(0);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -95,7 +95,7 @@ describe('reply to a thread without its root comment', () => {
     const warn = spyOnWarn();
     github.threads[0].comments = [{ ...rootComment, fullDatabaseId: '501' }];
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
 
     expect(github.posts()).toHaveLength(0);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -107,7 +107,7 @@ describe('reply refused with a 404', () => {
     const warn = spyOnWarn();
     github.refuse(404, () => (github.threads.length = 0));
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).resolves.toBeUndefined();
 
     expect(github.posts()).toHaveLength(1);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -118,7 +118,7 @@ describe('reply refused', () => {
   it('throws after a 404 with the root comment still listed', async () => {
     github.refuse(404);
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).rejects.toThrow(GitHubError);
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).rejects.toThrow(GitHubError);
   });
 
   it('uses installation 789 to check for a deleted root comment after a refused reply', async () => {
@@ -128,7 +128,7 @@ describe('reply refused', () => {
     github.refuse(404);
 
     await expect(
-      listed.reply({ ...councilCase, installationId: 789n }, claim, 2, 'Rebuttal.')
+      listed.reply({ ...reviewCase, installationId: 789n }, claim, 2, 'Rebuttal.')
     ).rejects.toThrow(GitHubError);
 
     // The listing, the refused post and the listing again.
@@ -141,7 +141,7 @@ describe('reply refused', () => {
   ])('throws the sorted error after a %i', async (status, errorClass) => {
     github.refuse(status);
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).rejects.toThrow(errorClass);
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).rejects.toThrow(errorClass);
   });
 });
 
@@ -150,7 +150,7 @@ describe('reply for a claim without a thread', () => {
     'throws before any request when %s is null',
     async (field) => {
       await expect(
-        service.reply(councilCase, { ...claim, [field]: null }, 2, 'Rebuttal.')
+        service.reply(reviewCase, { ...claim, [field]: null }, 2, 'Rebuttal.')
       ).rejects.toThrow('claim C1 has no review thread');
 
       expect(github.requests).toHaveLength(0);
@@ -165,6 +165,6 @@ describe('reply after a successful post', () => {
   ])('asks for a retry after a success answer with %s', async (_name, text) => {
     github.answerPost(text, true);
 
-    await expect(service.reply(councilCase, claim, 2, 'Rebuttal.')).rejects.toThrow(RetryableError);
+    await expect(service.reply(reviewCase, claim, 2, 'Rebuttal.')).rejects.toThrow(RetryableError);
   });
 });

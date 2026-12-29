@@ -173,7 +173,7 @@ const failPreparation = (cause: NodeJS.ErrnoException): never => {
 export const runCli = async (
   command: Command
 ): Promise<{ exitCode: number; output: Record<string, unknown>; stderr: string }> => {
-  const workingDirectory = await mkdtemp(join(tmpdir(), 'pr-council-')).catch(failPreparation);
+  const workingDirectory = await mkdtemp(join(tmpdir(), 'merge-verdict-')).catch(failPreparation);
 
   try {
     if (command.mcpConfig) {

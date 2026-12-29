@@ -102,7 +102,7 @@ model Claim {
   followUpStatus      FollowUpStatus? // the prosecutor's answer in turn 1; null for a new claim
   isFixOnly           Boolean         @default(false) // disputed only on whether it is fixed
   isExistingThread    Boolean         @default(false) // turn 1 replies in a thread instead of opening one
-  isCouncilThread     Boolean         @default(true) // false: somebody else started the thread
+  isCourtThread     Boolean         @default(true) // false: somebody else started the thread
   sourceCommentUrl    String? // the main-thread comment or review the claim came from
 
   @@unique([caseId, code])
