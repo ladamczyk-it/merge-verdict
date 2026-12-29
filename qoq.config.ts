@@ -1,5 +1,7 @@
 import type { QoqConfig } from '@ladamczyk/qoq-cli';
 
+import { websiteEslint } from './qoq.website.js';
+
 export default {
   stats: true,
   learning: true,
@@ -7,8 +9,21 @@ export default {
     sources: ['.'],
   },
   knip: {
-    entry: ['src/main.ts', 'src/adapters/repo-mcp.ts', 'src/prisma/migrate.ts', 'test/**/*.ts'],
-    project: ['src/**/*.ts', 'test/**/*.ts'],
+    workspaces: {
+      '.': {
+        entry: ['src/main.ts', 'src/adapters/repo-mcp.ts', 'src/prisma/migrate.ts', 'test/**/*.ts'],
+        project: ['src/**/*.ts', 'test/**/*.ts'],
+      },
+      // Knip's Docusaurus plugin rewrites the Theme's scoped name to a package that does not exist
+      website: {
+        ignoreDependencies: [
+          '@internal/docusaurus-theme-docusaurus-theme',
+          // Not imported directly; pinned so template bumps reach sites that import it
+          '@docusaurus/theme-common',
+        ],
+      },
+    },
+    ignore: ['qoq.website.js'],
     ignoreBinaries: ['run'],
     ignoreDependencies: ['@prisma/client'],
   },
@@ -36,6 +51,7 @@ export default {
           ],
         },
       },
+      ...websiteEslint,
     ],
   },
   justifyDisable: {
