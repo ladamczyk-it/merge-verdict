@@ -9,6 +9,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import {
+  EVALUATION_CATEGORIES,
+  categorySchema,
+  type EvaluationCategory,
+} from './feedback-categories.js';
+
 class ProsecutorEvaluation {
   @IsString()
   @IsNotEmpty()
@@ -16,6 +22,9 @@ class ProsecutorEvaluation {
 
   @IsIn(['DISMISSED', 'UPHELD'])
   status: 'DISMISSED' | 'UPHELD';
+
+  @IsIn(EVALUATION_CATEGORIES)
+  category: EvaluationCategory;
 
   @IsString()
   @IsNotEmpty()
@@ -49,8 +58,11 @@ export const prosecutorEvaluationSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['code', 'status', 'reason'],
-        properties: answeredCodeProperties(['DISMISSED', 'UPHELD']),
+        required: ['code', 'status', 'category', 'reason'],
+        properties: {
+          ...answeredCodeProperties(['DISMISSED', 'UPHELD']),
+          category: categorySchema(EVALUATION_CATEGORIES),
+        },
       },
     },
   },

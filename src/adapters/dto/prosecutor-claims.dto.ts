@@ -16,6 +16,7 @@ import {
 
 import { SEVERITIES } from '#src/config/verdict-config.dto.js';
 
+import { CLAIM_CATEGORIES, categorySchema, type ClaimCategory } from './feedback-categories.js';
 import { answeredCodeProperties } from './prosecutor-evaluation.dto.js';
 
 // Prisma's Int is 32-bit.
@@ -42,6 +43,9 @@ class ProsecutorClaim {
 
   @IsIn(SEVERITIES)
   severity: (typeof SEVERITIES)[number];
+
+  @IsIn(CLAIM_CATEGORIES)
+  category: ClaimCategory;
 
   @IsString()
   @IsNotEmpty()
@@ -121,12 +125,13 @@ export const prosecutorClaimsSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['file', 'severity', 'title', 'objection'],
+        required: ['file', 'severity', 'category', 'title', 'objection'],
         properties: {
           file: { type: 'string', minLength: 1 },
           startLine: { type: 'integer', minimum: 1, maximum: MAXIMUM_LINE },
           endLine: { type: 'integer', minimum: 1, maximum: MAXIMUM_LINE },
           severity: { type: 'string', enum: [...SEVERITIES] },
+          category: categorySchema(CLAIM_CATEGORIES),
           title: { type: 'string', minLength: 1, maxLength: 200 },
           objection: { type: 'string', minLength: 1, maxLength: 2000 },
           sourceComment: {

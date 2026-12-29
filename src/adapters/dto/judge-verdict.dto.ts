@@ -9,6 +9,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { VERDICT_CATEGORIES, categorySchema, type VerdictCategory } from './feedback-categories.js';
+
 class JudgeVerdict {
   @IsString()
   @IsNotEmpty()
@@ -16,6 +18,9 @@ class JudgeVerdict {
 
   @IsIn(['SUSTAINED', 'OVERRULED'])
   status: 'SUSTAINED' | 'OVERRULED';
+
+  @IsIn(VERDICT_CATEGORIES)
+  category: VerdictCategory;
 
   @IsString()
   @IsNotEmpty()
@@ -46,10 +51,11 @@ export const judgeVerdictSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['code', 'status', 'rationale'],
+        required: ['code', 'status', 'category', 'rationale'],
         properties: {
           code: { type: 'string', minLength: 1 },
           status: { type: 'string', enum: ['SUSTAINED', 'OVERRULED'] },
+          category: categorySchema(VERDICT_CATEGORIES),
           rationale: { type: 'string', minLength: 1, maxLength: 1000 },
         },
       },

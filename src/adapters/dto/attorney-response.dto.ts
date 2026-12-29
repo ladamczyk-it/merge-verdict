@@ -12,6 +12,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { DEFENSE_CATEGORIES, categorySchema, type DefenseCategory } from './feedback-categories.js';
+
 class Citation {
   @IsString()
   @IsNotEmpty()
@@ -38,6 +40,9 @@ class AttorneyResponse {
 
   @IsIn(['DEFENDED', 'MITIGATED', 'CONCEDED'])
   status: 'DEFENDED' | 'MITIGATED' | 'CONCEDED';
+
+  @IsIn(DEFENSE_CATEGORIES)
+  category: DefenseCategory;
 
   @IsString()
   @IsNotEmpty()
@@ -80,10 +85,11 @@ export const attorneyResponseSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['code', 'status', 'argument'],
+        required: ['code', 'status', 'category', 'argument'],
         properties: {
           code: { type: 'string', minLength: 1 },
           status: { type: 'string', enum: ['DEFENDED', 'MITIGATED', 'CONCEDED'] },
+          category: categorySchema(DEFENSE_CATEGORIES),
           argument: { type: 'string', minLength: 1, maxLength: 2000 },
           citation: {
             type: 'object',

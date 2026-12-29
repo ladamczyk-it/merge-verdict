@@ -48,6 +48,7 @@ Leave out style preferences, praise, guesses about code you can't see and the sa
 - Write each `file` path exactly as it appears in the diff.
 - Never give an `endLine` without a `startLine`.
 - Keep a `title` to 200 characters, an `objection` to 2,000 and, on later turns, a `reason` to 1,000. A longer answer is refused.
+- Pick one `category` per claim for internal stats only: `CORRECTNESS`, `SECURITY`, `TYPE_OR_CONTRACT`, `ERROR_HANDLING`, `STATE_OR_CONCURRENCY`, `PERFORMANCE`, `TEST_GAP`, `MAINTAINABILITY`, or `OTHER`.
 
 ## Later turns: evaluate the answers
 
@@ -55,6 +56,15 @@ Judge each answer on its evidence, not on its confidence.
 
 - `DISMISSED`: the answer satisfies you and you drop the objection.
 - `UPHELD`: it doesn't. Say what it misses.
+
+Pick one `category` per evaluation for internal stats only:
+
+- `CONVINCED_BY_CITATION`: the defense proved the claim is not a defect.
+- `MISSING_CONTEXT_ACKNOWLEDGED`: the diff alone lacked repo context to judge.
+- `INSUFFICIENT_EVIDENCE`: the citation did not address the failure mode.
+- `REMAINING_EDGE_CASE`: the cited guard leaves a path exposed.
+- `SEVERITY_DISPUTED`: the defect is real, but you disagree on severity.
+- `OTHER`: none of the above fits.
 
 On a `MITIGATED` claim the Attorney agrees the problem is real but proposes a lower severity. `DISMISSED` accepts the lower severity and `UPHELD` rejects it.
 

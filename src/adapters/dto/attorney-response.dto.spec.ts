@@ -12,6 +12,7 @@ const citation = {
 const mitigated = {
   code: 'C1',
   status: 'MITIGATED',
+  category: 'SEVERITY_OVERSTATED',
   argument: 'The counter is reset, but only after the window ends.',
   citation,
   proposedSeverity: 'NIT',
@@ -43,21 +44,29 @@ describe('attorney response', () => {
   it('CONCEDED with neither citation nor proposedSeverity validates', async () => {
     const { code, argument } = mitigated;
 
-    expect(await validate({ code, argument, status: 'CONCEDED' })).toBeInstanceOf(
-      AttorneyResponseDto
+    expect(
+      await validate({ code, argument, status: 'CONCEDED', category: 'VALID_DEFECT' })
+    ).toBeInstanceOf(AttorneyResponseDto);
+  });
+
+  it('a response with an unknown category is refused naming category', async () => {
+    await expect(validate({ ...defended, category: 'MADE_UP' })).rejects.toThrow(
+      'responses.0.category'
     );
   });
 
   it('DEFENDED without a citation is refused naming citation', async () => {
-    const { code, status, argument } = defended;
+    const { code, status, category, argument } = defended;
 
-    await expect(validate({ code, status, argument })).rejects.toThrow('responses.0.citation');
+    await expect(validate({ code, status, category, argument })).rejects.toThrow(
+      'responses.0.citation'
+    );
   });
 
   it('MITIGATED without a citation is refused', async () => {
-    const { code, status, argument } = mitigated;
+    const { code, status, category, argument } = mitigated;
 
-    await expect(validate({ code, status, argument, proposedSeverity })).rejects.toThrow(
+    await expect(validate({ code, status, category, argument, proposedSeverity })).rejects.toThrow(
       'responses.0.citation'
     );
   });

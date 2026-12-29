@@ -50,6 +50,9 @@ export type CompletedTurn = {
   turn: number; // the number of the turn being saved, from 1
   nextRole: RoleType;
   newClaims?: readonly NewClaim[]; // turn 1
+  claimCategories?: readonly { code: string; category: string }[]; // turn 1
+  engine?: string;
+  model?: string;
 } & (
   | {
       role: 'PROSECUTOR';
@@ -137,21 +140,27 @@ const matchableStatuses: CaseStatus[] = [...runningStatuses, ...Object.values(re
 
 const claimChanges = ({ role, payload }: CompletedTurn) => {
   if (role === 'ATTORNEY') {
-    return payload.responses.map(({ code, status, argument, citation, proposedSeverity }) => ({
-      code,
-      data: {
-        status,
-        defenseText: argument,
-        // `null` clears the earlier answer's value; Prisma leaves an `undefined` field as it is.
-        defenseCitation: citation ? JSON.stringify(citation) : null,
-        proposedSeverity: proposedSeverity ?? null,
-      },
-    }));
+    return payload.responses.map(
+      ({ code, status, argument, citation, proposedSeverity, category }) => ({
+        code,
+        category,
+        task: 'DEFENSE' as const,
+        data: {
+          status,
+          defenseText: argument,
+          // `null` clears the earlier answer's value; Prisma leaves an `undefined` field as it is.
+          defenseCitation: citation ? JSON.stringify(citation) : null,
+          proposedSeverity: proposedSeverity ?? null,
+        },
+      })
+    );
   }
 
   if (role === 'JUDGE') {
-    return payload.verdicts.map(({ code, status, rationale }) => ({
+    return payload.verdicts.map(({ code, status, rationale, category }) => ({
       code,
+      category,
+      task: 'VERDICT' as const,
       data: { status, judgeRationale: rationale },
     }));
   }
@@ -159,7 +168,12 @@ const claimChanges = ({ role, payload }: CompletedTurn) => {
   // The claims of turn 1 are created, not changed.
   const evaluations = 'evaluations' in payload ? payload.evaluations : [];
 
-  return evaluations.map(({ code, status }) => ({ code, data: { status } }));
+  return evaluations.map(({ code, status, category }) => ({
+    code,
+    category,
+    task: 'EVALUATION' as const,
+    data: { status },
+  }));
 };
 
 const verdictSourceOf = ({ role, payload }: CompletedTurn) => {
@@ -419,7 +433,16 @@ export class DocketService {
   }
 
   async saveTurn(caseId: number, completed: CompletedTurn): Promise<boolean> {
-    const { turn, role, nextRole, payload, newClaims = [] } = completed;
+    const {
+      turn,
+      role,
+      nextRole,
+      payload,
+      newClaims = [],
+      claimCategories = [],
+      engine,
+      model,
+    } = completed;
 
     // The adapter has one connection: a query outside `tx` would join this transaction.
     return this.prisma.$transaction(async (tx) => {
@@ -441,8 +464,56 @@ export class DocketService {
 
       await tx.claim.createMany({ data: newClaims.map((claim) => ({ ...claim, caseId })) });
 
-      for (const { code, data } of claimChanges(completed)) {
-        await tx.claim.update({ where: { caseId_code: { caseId, code } }, data });
+      const feedbackRows: Prisma.RoleFeedbackCreateManyInput[] = [];
+
+      if (engine && model && claimCategories.length > 0) {
+        const categoryByCode = new Map(
+          claimCategories.map(({ code, category }) => [code, category])
+        );
+        const created = await tx.claim.findMany({
+          where: { caseId, code: { in: claimCategories.map(({ code }) => code) } },
+          select: { id: true, code: true, status: true },
+        });
+
+        for (const claim of created) {
+          const category = categoryByCode.get(claim.code);
+
+          if (category) {
+            feedbackRows.push({
+              caseId,
+              claimId: claim.id,
+              turn,
+              role,
+              task: 'CLAIMS',
+              status: claim.status,
+              category,
+              engine,
+              model,
+            });
+          }
+        }
+      }
+
+      for (const { code, category, task, data } of claimChanges(completed)) {
+        const updated = await tx.claim.update({ where: { caseId_code: { caseId, code } }, data });
+
+        if (engine && model && category) {
+          feedbackRows.push({
+            caseId,
+            claimId: updated.id,
+            turn,
+            role,
+            task,
+            status: updated.status,
+            category,
+            engine,
+            model,
+          });
+        }
+      }
+
+      if (feedbackRows.length > 0) {
+        await tx.roleFeedback.createMany({ data: feedbackRows });
       }
 
       await tx.caseEvent.create({ data: { caseId, turn, role, payload: toJson(payload) } });

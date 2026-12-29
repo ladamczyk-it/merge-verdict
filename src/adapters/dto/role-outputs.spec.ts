@@ -14,6 +14,7 @@ const completeClaims = {
       startLine: 3,
       endLine: 5,
       severity: 'BLOCKER',
+      category: 'CORRECTNESS',
       title: 'Limit is never reset',
       objection: 'The counter only grows, so the 6th request is refused forever.',
       sourceComment: 'R1',
@@ -40,6 +41,7 @@ const completeEvaluation = {
     {
       code: 'C1',
       status: 'UPHELD',
+      category: 'INSUFFICIENT_EVIDENCE',
       reason: 'The counter is never reset in the code shown.',
     },
   ],
@@ -50,6 +52,7 @@ const completeVerdict = {
     {
       code: 'C1',
       status: 'SUSTAINED',
+      category: 'CONCRETE_FAILURE_PATH',
       rationale: 'The defense cites no line that resets the counter.',
     },
   ],
@@ -98,12 +101,20 @@ describe('role outputs', () => {
   });
 
   it('a claim without startLine and endLine validates', async () => {
-    const [{ file, severity, title, objection }] = completeClaims.claims;
-    const claim = { file, severity, title, objection };
+    const [{ file, severity, category, title, objection }] = completeClaims.claims;
+    const claim = { file, severity, category, title, objection };
 
     const result = await parseAndValidate(ProsecutorClaimsDto, { claims: [claim] });
 
     expect(result).toBeInstanceOf(ProsecutorClaimsDto);
+  });
+
+  it('a claim with an unknown category is refused naming category', async () => {
+    const claim = { ...completeClaims.claims[0], category: 'UNKNOWN' };
+
+    await expect(parseAndValidate(ProsecutorClaimsDto, { claims: [claim] })).rejects.toThrow(
+      'claims.0.category'
+    );
   });
 
   it('a claim with severity CRITICAL is refused naming severity', async () => {

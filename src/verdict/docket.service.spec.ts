@@ -51,14 +51,18 @@ describe('DocketService.saveTurn', () => {
   it("saves an attorney's answer without a citation and reads it back equal", async () => {
     const id = await createCase({ currentTurn: 1, claims: { create: [claim] } });
     const payload = await parseAndValidate(AttorneyResponseDto, {
-      responses: [{ code: 'C1', status: 'CONCEDED', argument: 'True.' }],
+      responses: [{ code: 'C1', status: 'CONCEDED', category: 'VALID_DEFECT', argument: 'True.' }],
     });
 
     await docket.saveTurn(id, { turn: 2, role: 'ATTORNEY', nextRole: 'JUDGE', payload });
 
     const loaded = await docket.load(id);
     expect(loaded?.events.map((event) => event.payload)).toStrictEqual([
-      { responses: [{ code: 'C1', status: 'CONCEDED', argument: 'True.' }] },
+      {
+        responses: [
+          { code: 'C1', status: 'CONCEDED', category: 'VALID_DEFECT', argument: 'True.' },
+        ],
+      },
     ]);
   });
 });
@@ -145,7 +149,9 @@ describe('DocketService.saveTurn that fails at the event', () => {
     });
     const before = await docket.load(id);
     const payload = {
-      responses: [{ code: 'C1', status: 'CONCEDED', argument: 'True.' } as const],
+      responses: [
+        { code: 'C1', status: 'CONCEDED', category: 'VALID_DEFECT', argument: 'True.' } as const,
+      ],
     };
     const turn = { turn: 2, role: 'ATTORNEY', nextRole: 'JUDGE', payload } as const;
 
@@ -175,11 +181,18 @@ describe("DocketService.saveTurn on an attorney's turn", () => {
     });
     const payload = await parseAndValidate(AttorneyResponseDto, {
       responses: [
-        { code: 'C1', status: 'DEFENDED', argument: 'It is reset.', citation },
-        { code: 'C2', status: 'CONCEDED', argument: 'True.' },
+        {
+          code: 'C1',
+          status: 'DEFENDED',
+          category: 'MISSING_REPO_CONTEXT',
+          argument: 'It is reset.',
+          citation,
+        },
+        { code: 'C2', status: 'CONCEDED', category: 'VALID_DEFECT', argument: 'True.' },
         {
           code: 'C3',
           status: 'MITIGATED',
+          category: 'SEVERITY_OVERSTATED',
           argument: 'Small.',
           citation,
           proposedSeverity: 'WARNING',
@@ -266,7 +279,14 @@ describe("DocketService.saveTurn on the prosecutor's and the judge's turns", () 
   it('writes only the status of an evaluation', async () => {
     const id = await createCase({ currentTurn: 2, claims: { create: [defended] } });
     const payload = {
-      evaluations: [{ code: 'C1', status: 'DISMISSED', reason: 'Right.' } as const],
+      evaluations: [
+        {
+          code: 'C1',
+          status: 'DISMISSED',
+          category: 'CONVINCED_BY_CITATION',
+          reason: 'Right.',
+        } as const,
+      ],
     };
 
     await docket.saveTurn(id, { turn: 3, role: 'PROSECUTOR', nextRole: 'JUDGE', payload });
@@ -281,7 +301,14 @@ describe("DocketService.saveTurn on the prosecutor's and the judge's turns", () 
   it('writes a ruling and marks the verdict as the judge ruled it', async () => {
     const id = await createCase({ currentTurn: 3, claims: { create: [defended] } });
     const payload = {
-      verdicts: [{ code: 'C1', status: 'SUSTAINED', rationale: 'No reset.' } as const],
+      verdicts: [
+        {
+          code: 'C1',
+          status: 'SUSTAINED',
+          category: 'CONCRETE_FAILURE_PATH',
+          rationale: 'No reset.',
+        } as const,
+      ],
       summary: 'One problem.',
       event: 'REQUEST_CHANGES',
     } as const;

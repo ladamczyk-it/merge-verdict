@@ -12,6 +12,7 @@ import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { VerdictQueueModule } from './queue/verdict-queue.module.js';
 import { SchedulerModule } from './scheduler/scheduler.module.js';
+import { StatsModule } from './stats/stats.module.js';
 import { WebhookModule } from './webhook/webhook.module.js';
 
 @Module({
@@ -28,6 +29,7 @@ import { WebhookModule } from './webhook/webhook.module.js';
     SchedulerModule,
     WebhookModule,
     CasesModule,
+    StatsModule,
     HealthModule,
   ],
 })

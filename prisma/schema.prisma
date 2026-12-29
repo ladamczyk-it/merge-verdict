@@ -72,6 +72,7 @@ model Case {
   prUpdatedAt    DateTime? // GitHub's `updated_at` in the last event accepted for this case
   claims         Claim[]
   events         CaseEvent[]
+  feedback       RoleFeedback[]
 
   @@index([repo, prNumber])
   @@index([status, nextRetryAt])
@@ -104,6 +105,7 @@ model Claim {
   isExistingThread    Boolean         @default(false) // turn 1 replies in a thread instead of opening one
   isCourtThread     Boolean         @default(true) // false: somebody else started the thread
   sourceCommentUrl    String? // the main-thread comment or review the claim came from
+  feedback            RoleFeedback[]
 
   @@unique([caseId, code])
 }
@@ -120,4 +122,26 @@ model CaseEvent {
 
   // Two workers finishing the same turn cannot both commit it.
   @@unique([caseId, turn])
+}
+
+// One row per role decision, used for internal learning/stats (never posted to GitHub).
+model RoleFeedback {
+  id        Int      @id @default(autoincrement())
+  caseId    Int
+  case      Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  claimId   Int
+  claim     Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  turn      Int
+  role      RoleType
+  task      String // "CLAIMS" | "DEFENSE" | "EVALUATION" | "VERDICT"
+  status    String // OPEN | DEFENDED | MITIGATED | CONCEDED | DISMISSED | UPHELD | SUSTAINED | OVERRULED
+  category  String // closed enum per task
+  engine    String
+  model     String
+  createdAt DateTime @default(now())
+
+  @@unique([caseId, claimId, turn])
+  @@index([role, task, category])
+  @@index([caseId])
+  @@index([claimId])
 }

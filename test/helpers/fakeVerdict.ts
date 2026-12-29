@@ -70,6 +70,7 @@ export const claim = (title: string, fields: object = {}) => ({
   file: 'src/a.ts',
   startLine: 10,
   severity: 'WARNING',
+  category: 'CORRECTNESS',
   title,
   objection: `${title} is wrong.`,
   ...fields,
@@ -95,6 +96,7 @@ export const defense = (...answers: [code: string, status: string, fields?: obje
   responses: answers.map(([code, status, fields]) => ({
     code,
     status,
+    category: status === 'CONCEDED' ? 'VALID_DEFECT' : 'MISSING_REPO_CONTEXT',
     argument: `${code} is ${status}.`,
     ...(status !== 'CONCEDED' && { citation }),
     ...fields,
@@ -102,11 +104,21 @@ export const defense = (...answers: [code: string, status: string, fields?: obje
 });
 
 export const evaluation = (...answers: [code: string, status: string][]) => ({
-  evaluations: answers.map(([code, status]) => ({ code, status, reason: `${code}: ${status}.` })),
+  evaluations: answers.map(([code, status]) => ({
+    code,
+    status,
+    category: status === 'DISMISSED' ? 'CONVINCED_BY_CITATION' : 'INSUFFICIENT_EVIDENCE',
+    reason: `${code}: ${status}.`,
+  })),
 });
 
 export const verdict = (summary: string, ...rulings: [code: string, status: string][]) => ({
-  verdicts: rulings.map(([code, status]) => ({ code, status, rationale: `${code}: ${status}.` })),
+  verdicts: rulings.map(([code, status]) => ({
+    code,
+    status,
+    category: status === 'OVERRULED' ? 'PROSECUTOR_MISSED_CONTEXT' : 'CONCRETE_FAILURE_PATH',
+    rationale: `${code}: ${status}.`,
+  })),
   summary,
 });
 
@@ -265,7 +277,15 @@ export const fakeVerdict = async (): Promise<FakeVerdict> => {
     remove: jest.fn<GitService['remove']>().mockResolvedValue(),
   };
   const githubService = new GitHubService(createOctokit(appEnv));
-  const config = { max_turns: 5, block_on_severities: ['BLOCKER'] } as VerdictConfig;
+  const config = {
+    max_turns: 5,
+    block_on_severities: ['BLOCKER'],
+    roles: {
+      prosecutor: { engine: 'claude', model: 'sonnet' },
+      attorney: { engine: 'agy', model: 'gemini-helium' },
+      judge: { engine: 'claude', model: 'opus' },
+    },
+  } as VerdictConfig;
   const orchestrator = new OrchestratorService(
     docket,
     runner as unknown as RunnerService,

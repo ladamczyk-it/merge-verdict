@@ -49,6 +49,7 @@ export function firstTurnRows(
   { repliesByThread, sources }: Pick<SelectedComments, 'repliesByThread' | 'sources'>
 ): {
   newClaims: NewRow[];
+  claimCategories: { code: string; category: string }[];
   droppedSeverities: string[];
   commentsNotTakenUp: number;
   claimReplies: NonNullable<FirstTurnExtras['claimReplies']>;
@@ -105,6 +106,10 @@ export function firstTurnRows(
 
   return {
     newClaims: [...oldRows, ...newRows],
+    claimCategories: kept.map((claim, index) => ({
+      code: `C${oldClaims.length + index + 1}`,
+      category: claim.category,
+    })),
     commentsNotTakenUp: notTakenUp.length,
     droppedSeverities: sorted.slice(claimLimit).map(({ severity }) => severity),
     claimReplies: Object.fromEntries(

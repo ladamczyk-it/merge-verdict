@@ -288,6 +288,12 @@ export class OrchestratorService {
     return true;
   }
 
+  private roleMeta(role: keyof VerdictConfig['roles']): { engine: string; model: string } {
+    const { engine, model } = this.config.roles[role];
+
+    return { engine, model };
+  }
+
   private async save(caseId: number, turn: CompletedTurn): Promise<boolean> {
     const isSaved = await this.docket.saveTurn(caseId, turn);
 
@@ -331,7 +337,13 @@ export class OrchestratorService {
       await this.checkDefense(loaded.claims, payload, clone.path);
       const nextRoleAfter = next(withAnswers(loaded.claims, payload.responses));
 
-      return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
+      return this.save(loaded.id, {
+        turn,
+        role,
+        nextRole: nextRoleAfter,
+        payload,
+        ...this.roleMeta('attorney'),
+      });
     }
 
     const { claimReplies } = firstTurnOf(loaded);
@@ -340,7 +352,13 @@ export class OrchestratorService {
     checkAsked(loaded.claims, role, payload.evaluations);
     const nextRoleAfter = next(withAnswers(loaded.claims, payload.evaluations));
 
-    return this.save(loaded.id, { turn, role, nextRole: nextRoleAfter, payload });
+    return this.save(loaded.id, {
+      turn,
+      role,
+      nextRole: nextRoleAfter,
+      payload,
+      ...this.roleMeta('prosecutor'),
+    });
   }
 
   private async firstTurn(loaded: LoadedCase, clone: Clone): Promise<boolean> {
@@ -405,6 +423,7 @@ export class OrchestratorService {
       turn,
       role: 'JUDGE',
       nextRole: 'JUDGE',
+      ...this.roleMeta('judge'),
       payload: {
         ...answer,
         event,
@@ -643,17 +662,14 @@ export class OrchestratorService {
     const unsourced = answer.claims.filter(({ sourceComment }) => sourceComment === undefined);
     checkClaimFiles(unsourced, text, files);
     checkClaimLines(answer.claims);
-    const { newClaims, droppedSeverities, commentsNotTakenUp, claimReplies } = firstTurnRows(
-      answer,
-      oldClaims,
-      files,
-      selected
-    );
+    const { newClaims, claimCategories, droppedSeverities, commentsNotTakenUp, claimReplies } =
+      firstTurnRows(answer, oldClaims, files, selected);
 
     return this.save(loaded.id, {
       turn: 1,
       role: 'PROSECUTOR',
       nextRole: nextRole(newClaims, 1, this.config.max_turns),
+      ...this.roleMeta('prosecutor'),
       payload: {
         ...answer,
         scope: {
@@ -665,6 +681,7 @@ export class OrchestratorService {
         claimReplies,
       },
       newClaims,
+      claimCategories,
     });
   }
 }

@@ -26,12 +26,28 @@ type Recording = ReturnType<FakeCli['readRecording']>;
 const originalEnv = process.env;
 const answers = {
   claims: {
-    claims: [{ file: 'src/a.ts', severity: 'NIT', title: 'Name', objection: 'Unclear' }],
+    claims: [
+      {
+        file: 'src/a.ts',
+        severity: 'NIT',
+        category: 'MAINTAINABILITY',
+        title: 'Name',
+        objection: 'Unclear',
+      },
+    ],
   },
-  evaluation: { evaluations: [{ code: 'C1', status: 'UPHELD', reason: 'Still true' }] },
-  defense: { responses: [{ code: 'C1', status: 'CONCEDED', argument: 'Agreed' }] },
+  evaluation: {
+    evaluations: [
+      { code: 'C1', status: 'UPHELD', category: 'INSUFFICIENT_EVIDENCE', reason: 'Still true' },
+    ],
+  },
+  defense: {
+    responses: [{ code: 'C1', status: 'CONCEDED', category: 'VALID_DEFECT', argument: 'Agreed' }],
+  },
   verdict: {
-    verdicts: [{ code: 'C1', status: 'SUSTAINED', rationale: 'Proven' }],
+    verdicts: [
+      { code: 'C1', status: 'SUSTAINED', category: 'CONCRETE_FAILURE_PATH', rationale: 'Proven' },
+    ],
     summary: 'The claim stands.',
   },
 };
