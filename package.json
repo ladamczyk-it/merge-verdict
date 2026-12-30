@@ -12,6 +12,7 @@
   "scripts": {
     "build": "prisma generate && nest build",
     "dev": "prisma generate && prisma migrate deploy && nest start --watch",
+    "diagrams:build": "node scripts/build-diagrams.mjs",
     "serve": "node ./build/src/main.js",
     "test": "prisma generate && npm run db:test:reset && npm run test:run -- --coverage",
     "test:run": "NODE_OPTIONS=--experimental-vm-modules dotenv run -q -f .env.test -- jest --watchAll=false",
