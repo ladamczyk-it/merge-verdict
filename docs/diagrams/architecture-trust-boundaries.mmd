@@ -1,0 +1,54 @@
+---
+title: High-level architecture and trust boundaries
+output: website/static/diagrams/architecture-trust-boundaries.svg
+---
+flowchart TB
+  accTitle: High-level architecture and trust boundaries
+  accDescr: High-level architecture and trust boundaries of merge-verdict across GitHub webhooks, queue, orchestrator, and sandboxed runners.
+  subgraph External["External Services"]
+    GitHub["GitHub (REST + GraphQL)"]
+  end
+
+  subgraph Service["Merge Verdict Service (Node 24)"]
+    Webhook["WebhookController\nPOST /webhooks/github\n(GitHubSignatureGuard)"]
+    Cases["CasesController\n/cases (LocalHostGuard)"]
+    Health["HealthController\nGET /health"]
+    Queue["VerdictQueue\n(in-process, sequential)"]
+    Sweeper["RetrySweeperService\n(@nestjs/schedule cron)"]
+    Docket["DocketService\n(Prisma transactions)"]
+    Orch["OrchestratorService\n(debate state machine)"]
+    Steno["StenographerService\n(Markdown parser, no LLM)"]
+    Git["GitService\n(shallow clone & diff)"]
+    GHService["GitHubService\n(only writer to GitHub)"]
+    Runner["RunnerService\n(skill + DTO validation)"]
+    DB[("SQLite\nCase / Claim / CaseEvent")]
+  end
+
+  subgraph Sandbox["Isolated Subprocess Boundary"]
+    CLI["claude / agy CLI\n(temp empty cwd, stripped env)"]
+    RepoMCP["repo MCP server\n(read / grep / glob only)"]
+    Clone[("/tmp/merge-verdict\n(tmpfs PR clone)")]
+  end
+
+  GitHub -->|"Signed pull_request webhook"| Webhook
+  Webhook --> Docket
+  Webhook --> Queue
+  Cases --> Docket
+  Cases --> Queue
+  Health --> DB
+  Health -.->|"--version check"| CLI
+  Sweeper -->|"dueCaseIds()"| Docket
+  Sweeper --> Queue
+  Queue --> Orch
+  Docket <--> DB
+  Orch --> Docket
+  Orch --> Steno
+  Steno --> GHService
+  Orch --> Git
+  Git --> Clone
+  Orch --> GHService
+  GHService <--> GitHub
+  Orch --> Runner
+  Runner -->|"stdin prompt, JSON schema"| CLI
+  CLI -->|"MCP stdio"| RepoMCP
+  RepoMCP -->|"read-only"| Clone

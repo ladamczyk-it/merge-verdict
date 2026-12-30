@@ -79,13 +79,10 @@ const updatedNavbarItems =
     ? [alphaItem, ...navbarItems]
     : [...navbarItems.slice(0, versionIdx), alphaItem, ...navbarItems.slice(versionIdx)];
 
-// Template sync never bumps `@docusaurus/theme-mermaid`, so bump it alongside `@docusaurus/core`.
 export default {
   ...config,
   headTags,
   clientModules: [...(config.clientModules ?? []), './src/css/alpha-badge.css'],
-  markdown: { ...config.markdown, mermaid: true },
-  themes: ['@docusaurus/theme-mermaid', ...(config.themes ?? [])],
   themeConfig: {
     ...themeConfig,
     navbar: {

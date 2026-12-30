@@ -9,15 +9,7 @@ The service runs as a self-hosted Docker container backed by SQLite and uses you
 
 ## How a review works
 
-```mermaid
-flowchart LR
-  GH["GitHub PR event"] -->|"POST /webhooks/github\n(HMAC verified)"| WH["Webhook Intake"]
-  WH -->|"Creates Case"| DB[("SQLite\n(Case queue)")]
-  DB -->|"One case at a time"| ORC["Orchestrator"]
-  ORC -->|"Debate turns"| CLI["Claude Code & agy\n(isolated temp dir)"]
-  CLI -->|"read / grep / glob"| MCP["repo MCP server\n(PR clone only)"]
-  ORC -->|"Inline threads &\nfinal verdict"| GH
-```
+[Diagram source (Mermaid)](./diagrams/review-overview.mmd)
 
 1. **Intake**: GitHub sends a `pull_request` webhook. Merge Verdict verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, and author write access, then opens a **case** in SQLite with that installation ID.
 2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/merge-verdict`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
