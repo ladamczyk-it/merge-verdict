@@ -1,0 +1,28 @@
+---
+title: Debate state machine
+---
+flowchart TD
+  accTitle: Debate state machine
+  accDescr: State transitions of a merge-verdict council debate from initial reviews through rebuttals, judge verdict, and PR publication.
+  Start(["Turn 1"]) --> CheckEmpty{"Diff empty AND\nno carried claims AND\nno comments?"}
+  CheckEmpty -->|Yes| Judge["JUDGE: Verdict & Summary"]
+  CheckEmpty -->|No| Pros1["PROSECUTOR: Claims\n(checks carried claims, raises C1..C20)"]
+
+  Pros1 --> CheckAfterP{"Any OPEN\nclaims?"}
+  CheckAfterP -->|Yes| Att["ATTORNEY: Defense\n(DEFENDED / MITIGATED / CONCEDED)"]
+  CheckAfterP -->|No| Judge
+
+  Att --> CheckAfterA{"Any DEFENDED or\nMITIGATED claims?"}
+  CheckAfterA -->|Yes| Pros2["PROSECUTOR: Evaluation\n(DISMISSED / UPHELD)"]
+  CheckAfterA -->|No| Judge
+
+  Pros2 --> CheckAfterEval{"Any UPHELD claims AND\ncompletedTurns < max_turns?"}
+  CheckAfterEval -->|Yes| Att
+  CheckAfterEval -->|No| Judge
+
+  Judge --> Decide["decideVerdict() in code"]
+  Decide --> Blocked{"CONCEDED or SUSTAINED\nclaim with blocking severity?"}
+  Blocked -->|Yes| RC["REQUEST_CHANGES"]
+  Blocked -->|No| Complete{"Reading complete?\n(no partial/too_large/binary,\nno dropped blocker)"}
+  Complete -->|Yes| App["APPROVE"]
+  Complete -->|No| Cmt["COMMENT\n(dismisses prior blocking reviews)"]

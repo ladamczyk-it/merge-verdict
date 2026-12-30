@@ -1,0 +1,35 @@
+---
+title: Case lifecycle and recovery
+---
+stateDiagram-v2
+  accTitle: Case lifecycle and recovery
+  accDescr: Lifecycle states and crash recovery transitions for a merge-verdict review case.
+  [*] --> QUEUED: Webhook opens case
+  QUEUED --> IN_PROGRESS: Taken (nextRole != JUDGE)
+  QUEUED --> AWAITING_JUDGE: Taken (nextRole == JUDGE)
+
+  IN_PROGRESS --> IN_PROGRESS: Turn saved
+  IN_PROGRESS --> AWAITING_JUDGE: Transitions to JUDGE
+  AWAITING_JUDGE --> RESOLVED_APPROVED: Final review APPROVE
+  AWAITING_JUDGE --> RESOLVED_CHANGES_REQUESTED: Final review REQUEST_CHANGES
+  AWAITING_JUDGE --> RESOLVED_COMMENTED: Final review COMMENT
+
+  IN_PROGRESS --> RETRY_WAIT: Transient error / timeout
+  AWAITING_JUDGE --> RETRY_WAIT: Transient error / timeout
+  RETRY_WAIT --> IN_PROGRESS: Sweeper after backoff
+  RETRY_WAIT --> AWAITING_JUDGE: Sweeper after backoff
+
+  IN_PROGRESS --> FAILED_PERMANENT: Non-retryable or retries exhausted
+  AWAITING_JUDGE --> FAILED_PERMANENT: Non-retryable or retries exhausted
+  FAILED_PERMANENT --> QUEUED: POST /cases/:id/retry
+
+  IN_PROGRESS --> SUPERSEDED: New commit, base change, or draft
+  AWAITING_JUDGE --> SUPERSEDED: New commit, base change, or draft
+  QUEUED --> SUPERSEDED: New commit or base change
+  RETRY_WAIT --> SUPERSEDED: New commit or base change
+
+  RESOLVED_APPROVED --> [*]
+  RESOLVED_CHANGES_REQUESTED --> [*]
+  RESOLVED_COMMENTED --> [*]
+  SUPERSEDED --> [*]
+  FAILED_PERMANENT --> [*]

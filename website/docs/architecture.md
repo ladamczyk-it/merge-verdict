@@ -17,56 +17,7 @@ Merge Verdict is a single-process **NestJS 12** (pure ESM, TypeScript) service u
 
 ## High-level architecture & trust boundaries
 
-```mermaid
-flowchart TB
-  subgraph External["External Services"]
-    GitHub["GitHub (REST + GraphQL)"]
-  end
-
-  subgraph Service["Merge Verdict Service (Node 24)"]
-    Webhook["WebhookController\nPOST /webhooks/github\n(GitHubSignatureGuard)"]
-    Cases["CasesController\n/cases (LocalHostGuard)"]
-    Health["HealthController\nGET /health"]
-    Queue["VerdictQueue\n(in-process, sequential)"]
-    Sweeper["RetrySweeperService\n(@nestjs/schedule cron)"]
-    Docket["DocketService\n(Prisma transactions)"]
-    Orch["OrchestratorService\n(debate state machine)"]
-    Steno["StenographerService\n(Markdown parser, no LLM)"]
-    Git["GitService\n(shallow clone & diff)"]
-    GHService["GitHubService\n(only writer to GitHub)"]
-    Runner["RunnerService\n(skill + DTO validation)"]
-    DB[("SQLite\nCase / Claim / CaseEvent")]
-  end
-
-  subgraph Sandbox["Isolated Subprocess Boundary"]
-    CLI["claude / agy CLI\n(temp empty cwd, stripped env)"]
-    RepoMCP["repo MCP server\n(read / grep / glob only)"]
-    Clone[("/tmp/merge-verdict\n(tmpfs PR clone)")]
-  end
-
-  GitHub -->|"Signed pull_request webhook"| Webhook
-  Webhook --> Docket
-  Webhook --> Queue
-  Cases --> Docket
-  Cases --> Queue
-  Health --> DB
-  Health -.->|"--version check"| CLI
-  Sweeper -->|"dueCaseIds()"| Docket
-  Sweeper --> Queue
-  Queue --> Orch
-  Docket <--> DB
-  Orch --> Docket
-  Orch --> Steno
-  Steno --> GHService
-  Orch --> Git
-  Git --> Clone
-  Orch --> GHService
-  GHService <--> GitHub
-  Orch --> Runner
-  Runner -->|"stdin prompt, JSON schema"| CLI
-  CLI -->|"MCP stdio"| RepoMCP
-  RepoMCP -->|"read-only"| Clone
-```
+![High-level architecture and trust boundaries of merge-verdict across GitHub webhooks, queue, orchestrator, and sandboxed runners.](/diagrams/architecture-trust-boundaries.svg)
 
 ### Trust boundaries
 
@@ -80,31 +31,7 @@ flowchart TB
 
 A **turn** is one CLI call. With the default `max_turns: 5`, the debate allows up to five Prosecutor/Attorney turns (`P → A → P → A → P`), followed by the Judge's closing turn.
 
-```mermaid
-flowchart TD
-  Start(["Turn 1"]) --> CheckEmpty{"Diff empty AND\nno carried claims AND\nno comments?"}
-  CheckEmpty -->|Yes| Judge["JUDGE: Verdict & Summary"]
-  CheckEmpty -->|No| Pros1["PROSECUTOR: Claims\n(checks carried claims, raises C1..C20)"]
-
-  Pros1 --> CheckAfterP{"Any OPEN\nclaims?"}
-  CheckAfterP -->|Yes| Att["ATTORNEY: Defense\n(DEFENDED / MITIGATED / CONCEDED)"]
-  CheckAfterP -->|No| Judge
-
-  Att --> CheckAfterA{"Any DEFENDED or\nMITIGATED claims?"}
-  CheckAfterA -->|Yes| Pros2["PROSECUTOR: Evaluation\n(DISMISSED / UPHELD)"]
-  CheckAfterA -->|No| Judge
-
-  Pros2 --> CheckAfterEval{"Any UPHELD claims AND\ncompletedTurns < max_turns?"}
-  CheckAfterEval -->|Yes| Att
-  CheckAfterEval -->|No| Judge
-
-  Judge --> Decide["decideVerdict() in code"]
-  Decide --> Blocked{"CONCEDED or SUSTAINED\nclaim with blocking severity?"}
-  Blocked -->|Yes| RC["REQUEST_CHANGES"]
-  Blocked -->|No| Complete{"Reading complete?\n(no partial/too_large/binary,\nno dropped blocker)"}
-  Complete -->|Yes| App["APPROVE"]
-  Complete -->|No| Cmt["COMMENT\n(dismisses prior blocking reviews)"]
-```
+![State transitions of a merge-verdict council debate from initial reviews through rebuttals, judge verdict, and PR publication.](/diagrams/debate-state-machine.svg)
 
 ### Claim resolution statuses
 
@@ -127,38 +54,7 @@ The judge only rules on `UPHELD` deadlocks and never states an approval verdict 
 
 Every pull request event creates a `Case` row in SQLite. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due retries and recover stale locks.
 
-```mermaid
-stateDiagram-v2
-  [*] --> QUEUED: Webhook opens case
-  QUEUED --> IN_PROGRESS: Taken (nextRole != JUDGE)
-  QUEUED --> AWAITING_JUDGE: Taken (nextRole == JUDGE)
-
-  IN_PROGRESS --> IN_PROGRESS: Turn saved
-  IN_PROGRESS --> AWAITING_JUDGE: Transitions to JUDGE
-  AWAITING_JUDGE --> RESOLVED_APPROVED: Final review APPROVE
-  AWAITING_JUDGE --> RESOLVED_CHANGES_REQUESTED: Final review REQUEST_CHANGES
-  AWAITING_JUDGE --> RESOLVED_COMMENTED: Final review COMMENT
-
-  IN_PROGRESS --> RETRY_WAIT: Transient error / timeout
-  AWAITING_JUDGE --> RETRY_WAIT: Transient error / timeout
-  RETRY_WAIT --> IN_PROGRESS: Sweeper after backoff
-  RETRY_WAIT --> AWAITING_JUDGE: Sweeper after backoff
-
-  IN_PROGRESS --> FAILED_PERMANENT: Non-retryable or retries exhausted
-  AWAITING_JUDGE --> FAILED_PERMANENT: Non-retryable or retries exhausted
-  FAILED_PERMANENT --> QUEUED: POST /cases/:id/retry
-
-  IN_PROGRESS --> SUPERSEDED: New commit, base change, or draft
-  AWAITING_JUDGE --> SUPERSEDED: New commit, base change, or draft
-  QUEUED --> SUPERSEDED: New commit or base change
-  RETRY_WAIT --> SUPERSEDED: New commit or base change
-
-  RESOLVED_APPROVED --> [*]
-  RESOLVED_CHANGES_REQUESTED --> [*]
-  RESOLVED_COMMENTED --> [*]
-  SUPERSEDED --> [*]
-  FAILED_PERMANENT --> [*]
-```
+![Lifecycle states and crash recovery transitions for a merge-verdict review case.](/diagrams/case-lifecycle.svg)
 
 - **Atomic turns**: Each completed turn updates `Case`, `Claim`, and inserts a unique `(caseId, turn)` row into `CaseEvent` inside one Prisma transaction. A retry repeats only the unfinished turn.
 - **Stale lock recovery**: A case stuck in `IN_PROGRESS` or `AWAITING_JUDGE` whose `lockedAt` is older than 10 minutes is retaken automatically on the next sweep. `retry.cli_timeout_seconds` is capped at `480` (8 minutes) so a running CLI cannot collide with the stale lock window.
