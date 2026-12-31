@@ -1,7 +1,7 @@
 ---
 title: 'Install Merge Verdict with Docker Compose'
 sidebar_label: 'Installation'
-description: 'Set up Merge Verdict with Docker Compose on Linux or Raspberry Pi, create the GitHub App, authenticate Claude Code and agy, and wire the webhook.'
+description: 'Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, set up the GitHub App webhook, authenticate Claude Code and agy, and run /mv-review.'
 keywords:
   - Merge Verdict install
   - Docker Compose
@@ -10,6 +10,7 @@ keywords:
   - Raspberry Pi
   - Claude Code
   - Antigravity CLI
+  - mv-review
 sidebar_position: 2
 ---
 
@@ -38,7 +39,8 @@ Merge Verdict authenticates strictly as a GitHub App so it posts as `<app-name>[
 4. Under **Repository permissions**, grant only:
    - **Pull requests**: Read and write
    - **Contents**: Read and write _(required by GitHub to resolve and reopen review threads)_
-5. Under **Subscribe to events**, check **Pull request**.
+   - **Issues**: Read-only _(without it GitHub does not offer the **Issue comment** event)_
+5. Under **Subscribe to events**, check **Pull request** and **Issue comment**. An App that already exists needs the same permission and event; each installation must then approve the new permission before comments arrive.
 6. Create the app, then **Generate a private key** (downloads a `.pem` file).
 7. _(Optional)_ Upload [`docs/assets/github-app-icon.png`](https://github.com/ladamczyk-it/merge-verdict/blob/master/docs/assets/github-app-icon.png) under **Display information → Logo** as the app avatar.
 8. Note the **App ID**.
@@ -189,7 +191,7 @@ In your **GitHub App settings** (not per-repository webhooks):
 1. **Payload URL**: `https://<your-public-host>/webhooks/github`
 2. **Content type**: `application/json` _(form-encoded payloads are silently ignored)_
 3. **Secret**: same value as `GITHUB_WEBHOOK_SECRET`
-4. **Events**: **Pull request**
+4. **Events**: **Pull request** and **Issue comment**
 
 Make sure your reverse proxy or tunnel forwards **only** `/webhooks/github` to `http://127.0.0.1:3000/webhooks/github` and blocks everything else (`/cases`, `/health`, etc.).
 
@@ -243,17 +245,50 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
    ```
 4. Confirm Merge Verdict opens inline review threads (if any claims are raised) and posts a single final review titled `Approved by Merge Verdict`, `Changes requested by Merge Verdict`, or `Reviewed by Merge Verdict without approval`.
 
+## How do I request another review?
+
+A review starts `webhook_delay_seconds` (default `60`) after the webhook arrives, and another push restarts the wait before the opener comment is posted. Once a pull request has a verdict, later pushes do not start a new case: Merge Verdict posts one hint comment (``Code changed. If you want a new automatic review, comment `/mv-review`.``) after the delay.
+
+To trigger the next review round, post a comment whose entire text is `/mv-review` (surrounding whitespace is ignored) in the pull request's main conversation:
+
+```bash
+gh pr comment 42 --body "/mv-review"
+```
+
+- **Who can request it**: Any human user with write access to the repository (bot comments are ignored, so Merge Verdict's own hint cannot trigger a review).
+- **What it can review**: Works with or without new commits, and overrides `skip_titles` and the bot-author rule. Draft and closed pull requests are not reviewed.
+- **Inspecting the requested case**: Check the local cases endpoint to confirm the queued or running review has `"isRequested": true`:
+
+```bash
+curl -s "http://127.0.0.1:3000/cases?limit=1"
+```
+
+```json
+[
+  {
+    "id": 12,
+    "repo": "owner/name",
+    "prNumber": 42,
+    "status": "QUEUED",
+    "startAfter": "2026-12-31T20:15:00.000Z",
+    "isRequested": true,
+    "hintDueAt": null,
+    "hintedAt": null
+  }
+]
+```
+
 ## Troubleshooting
 
-| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                               |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                 |
-| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, its title matches no `skip_titles` rule, author is not a bot and has write access.                                                       |
-| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list. |
-| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                      |
-| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                   |
-| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                          |
-| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                        |
+| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Webhook gets `503`                         | GitHub write-access check (or PR lookup on `/mv-review`) failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                                                           |
+| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` `issue_comment`, action is in `TARGET_EVENTS` (for `pull_request`), PR is open and not a draft, its title matches no `skip_titles` rule, author/commenter is not a bot and has write access, and—after a verdict—that you commented `/mv-review`. |
+| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list.                                                                          |
+| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                                                                                               |
+| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                                                                                            |
+| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                                                                                                   |
+| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                                                                                                 |
 
 ## Local development (without Docker)
 
