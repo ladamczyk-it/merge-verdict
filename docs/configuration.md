@@ -77,6 +77,7 @@ roles:
 
 ### Notable constraints
 
+- **`skip_titles`**: Optional. Maps `owner/name` or `'*'` (every repository) to a list of case-sensitive JavaScript regexes, for example `'owner/name': ['^chore: sync with cli-template']`. A pull request whose title matches its repository's list or the `'*'` list opens no case and gets no comment. A renamed pull request is reviewed from its next push, reopen or ready-for-review.
 - **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
 - **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
 - **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).

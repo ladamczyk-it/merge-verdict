@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import { openerText, unconfiguredText } from '#src/verdict/comments.js';
 import { DocketService } from '#src/verdict/docket.service.js';
 import { GitHubService } from '#src/github/github.service.js';
@@ -17,6 +18,7 @@ import { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 import { GitHubSignatureGuard } from './github-signature.guard.js';
 import { readInstallationId, readPullRequestEvent } from './pull-request-event.dto.js';
+import { isSkippedTitle } from './skip-titles.js';
 import { parseTargetEvents } from './target-events.js';
 
 const unconfiguredNoticeActions = new Set(['opened', 'reopened', 'ready_for_review']);
@@ -30,7 +32,8 @@ export class WebhookController {
   constructor(
     private readonly docket: DocketService,
     private readonly github: GitHubService,
-    private readonly queue: VerdictQueue
+    private readonly queue: VerdictQueue,
+    private readonly config: VerdictConfig
   ) {
     // Read here: at module top level, .env may not be loaded yet.
     this.targetEvents = parseTargetEvents(process.env.TARGET_EVENTS);
@@ -77,6 +80,12 @@ export class WebhookController {
 
     if (authorType === 'Bot') {
       return { ignored: 'the pull request was opened by a bot' };
+    }
+
+    if (isSkippedTitle(this.config.skip_titles, repo, prTitle)) {
+      this.logger.log(`${repo}#${prNumber}: skipped, the title matches a skip rule`);
+
+      return { ignored: 'the title matches a skip rule' };
     }
 
     if (

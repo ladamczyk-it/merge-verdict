@@ -94,3 +94,27 @@ describe('VerdictConfig.max_turns', () => {
     expect(result.max_turns).toBe(2);
   });
 });
+
+describe('VerdictConfig.skip_titles', () => {
+  const withSkipTitles = (value: unknown) =>
+    parseAndValidate(VerdictConfig, { ...config(), skip_titles: value });
+
+  it("accepts rules for '*' and for a repository, and keeps them as written", async () => {
+    const rules = { '*': ['^chore'], 'acme/shop': ['sync$'] };
+
+    const result = await withSkipTitles(rules);
+
+    expect(result.skip_titles).toStrictEqual(rules);
+  });
+
+  it.each([
+    ['a list instead of a map', ['^chore']],
+    ['a key that is not a repository', { 'acme/*': ['^chore'] }],
+    ['a pattern outside a list', { '*': '^chore' }],
+    ['a pattern that does not compile', { '*': ['('] }],
+    ['an empty pattern', { '*': [''] }],
+    ['a pattern that is not a string', { '*': [1] }],
+  ])('rejects %s', async (_case, value) => {
+    await expect(withSkipTitles(value)).rejects.toThrow('skip_titles');
+  });
+});
