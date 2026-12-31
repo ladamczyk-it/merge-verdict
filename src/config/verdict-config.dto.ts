@@ -6,11 +6,15 @@ import {
   IsInt,
   IsNotEmpty,
   IsObject,
+  IsOptional,
   IsString,
   Max,
   Min,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
+
+import { repoPattern } from '#src/common/github-patterns.js';
 
 // Property names match verdict.config.yaml.
 
@@ -91,6 +95,30 @@ class DiffConfig {
   context_lines: number;
 }
 
+// An empty pattern would match, and so skip, every title.
+const isPattern = (value: unknown): boolean => {
+  if (typeof value !== 'string' || value === '') {
+    return false;
+  }
+
+  try {
+    return Boolean(new RegExp(value));
+  } catch {
+    return false;
+  }
+};
+
+const isSkipTitles = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.entries(value).every(
+    ([repo, patterns]) =>
+      (repo === '*' || repoPattern.test(repo)) &&
+      Array.isArray(patterns) &&
+      patterns.every(isPattern)
+  );
+
 export class VerdictConfig {
   @IsInt()
   @Min(2)
@@ -114,4 +142,16 @@ export class VerdictConfig {
   @ValidateNested()
   @Type(() => RolesConfig)
   roles: RolesConfig;
+
+  /** Title regexes by `owner/name`; those under `'*'` apply to every repository. */
+  @IsOptional()
+  @ValidateBy({
+    name: 'isSkipTitles',
+    validator: {
+      validate: isSkipTitles,
+      defaultMessage: () =>
+        "$property must map '*' or owner/name to lists of non-empty, valid regexes",
+    },
+  })
+  skip_titles?: Record<string, string[]>;
 }

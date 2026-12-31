@@ -2,6 +2,12 @@
 max_turns: 5
 block_on_severities: ['BLOCKER']
 
+# Pull requests with a matching title get no review. Keys are owner/name, or '*' for every repository;
+# values are case-sensitive JavaScript regexes.
+# skip_titles:
+#   '*': ['^chore\(deps\)']
+#   'owner/name': ['^chore: sync with cli-template']
+
 retry:
   poll_cron: '*/60 * * * * *'
   cli_timeout_seconds: 180

@@ -5,6 +5,7 @@ import { Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import request from 'supertest';
 
+import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 import { PrismaService } from '#src/prisma/prisma.service.js';
 
@@ -120,6 +121,21 @@ describe('an opened pull request', () => {
     expect(runIds()).toStrictEqual([created.id]);
     expect(github.mainThread).toStrictEqual([]);
     expect(warned).toHaveBeenCalledWith(expect.stringContaining(`case ${created.id}`));
+  });
+});
+
+describe('a pull request whose title matches a skip rule', () => {
+  it('opens no case, posts no comment and is not run', async () => {
+    app.get(VerdictConfig).skip_titles = { [repo]: ['^Add a'] };
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    const response = await deliver(event());
+    await settle();
+
+    expect(response.body).toStrictEqual({ ignored: 'the title matches a skip rule' });
+    expect(await cases()).toStrictEqual([]);
+    expect(runIds()).toStrictEqual([]);
+    expect(github.mainThread).toStrictEqual([]);
   });
 });
 
