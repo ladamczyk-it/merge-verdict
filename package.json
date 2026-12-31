@@ -16,7 +16,7 @@
     "serve": "node ./build/src/main.js",
     "test": "prisma generate && npm run db:test:reset && npm run test:run -- --coverage",
     "test:run": "NODE_OPTIONS=--experimental-vm-modules dotenv run -q -f .env.test -- jest --watchAll=false",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit",
     "qoq:check": "qoq --check",
     "qoq:check:staged": "qoq staged",
     "qoq:fix": "qoq --fix",
