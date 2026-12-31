@@ -35,7 +35,11 @@ const newPullRequest = () => {
   };
 };
 
-const openedCase = { caseId: expect.any(Number), createdAt: expect.any(Date) };
+const openedCase = {
+  caseId: expect.any(Number),
+  createdAt: expect.any(Date),
+  startAfter: expect.any(Date),
+};
 
 describe('DocketService.openCase on a first event', () => {
   it('creates a QUEUED case holding every field it was given', async () => {
@@ -156,12 +160,14 @@ describe('DocketService.openCase on a commit that has a case', () => {
 });
 
 describe('DocketService.openCase on a commit reviewed before the last one', () => {
-  it('creates a case again', async () => {
+  it('creates a case again when asked to', async () => {
     const event = newPullRequest();
     await caseOf(event, { status: 'RESOLVED_APPROVED' });
     await caseOf({ ...event, headSha: 'c'.repeat(40) }, { status: 'RESOLVED_APPROVED' });
 
-    await expect(verdict.docket.openCase(event)).resolves.toStrictEqual(openedCase);
+    await expect(verdict.docket.openCase(event, { isRequested: true })).resolves.toStrictEqual(
+      openedCase
+    );
 
     await expect(statusesOf(event)).resolves.toStrictEqual([
       'RESOLVED_APPROVED',
@@ -259,5 +265,74 @@ describe('DocketService.openCase called twice at once', () => {
 
     expect(opened).toStrictEqual([openedCase, { ignored: 'this commit already has a case' }]);
     await expect(statusesOf(event)).resolves.toStrictEqual(['QUEUED']);
+  });
+});
+
+const changed = (event: Event, prUpdatedAt = at(11)) => ({
+  ...event,
+  headSha: 'c'.repeat(40),
+  prUpdatedAt,
+});
+
+describe('DocketService.openCase after a verdict', () => {
+  it('opens nothing for a new commit and makes the latest push set when the hint is due', async () => {
+    const event = newPullRequest();
+    const id = await caseOf(event, { status: 'RESOLVED_APPROVED' });
+
+    const first = await verdict.docket.openCase(changed(event), { delaySeconds: 60 });
+    const second = await verdict.docket.openCase(changed(event, at(12)), { delaySeconds: 120 });
+
+    expect(first).toStrictEqual({ caseId: id, hintDueAt: expect.any(Date) });
+    const [reviewed, ...others] = await casesOf(event);
+    expect(others).toStrictEqual([]);
+    expect(reviewed.hintDueAt).toStrictEqual((second as { hintDueAt: Date }).hintDueAt);
+    await expect(verdict.docket.takeHint(id)).resolves.toBe(false);
+  });
+
+  it('hints once', async () => {
+    const event = newPullRequest();
+    const id = await caseOf(event, { status: 'RESOLVED_APPROVED' });
+    await verdict.docket.openCase(changed(event));
+
+    await expect(verdict.docket.takeHint(id)).resolves.toBe(true);
+    await expect(verdict.docket.openCase(changed(event, at(12)))).resolves.toStrictEqual({
+      ignored: 'a new review starts only on request',
+    });
+    await expect(verdict.docket.takeHint(id)).resolves.toBe(false);
+  });
+
+  it('drops the hint when the reviewed commit is back', async () => {
+    const event = newPullRequest();
+    await caseOf(event, { status: 'RESOLVED_APPROVED' });
+    await verdict.docket.openCase(changed(event));
+
+    await verdict.docket.openCase({ ...event, prUpdatedAt: at(12) });
+
+    await expect(casesOf(event)).resolves.toMatchObject([{ hintDueAt: null }]);
+  });
+
+  it('restarts a requested review on a push, and repeats no request', async () => {
+    const event = newPullRequest();
+    await caseOf(event, { status: 'RESOLVED_APPROVED' });
+    await verdict.docket.openCase(event, { isRequested: true });
+
+    await expect(verdict.docket.openCase(event, { isRequested: true })).resolves.toStrictEqual({
+      ignored: 'this commit already has a case',
+    });
+    await expect(verdict.docket.openCase(changed(event))).resolves.toStrictEqual(openedCase);
+
+    await expect(casesOf(event)).resolves.toMatchObject([
+      { status: 'RESOLVED_APPROVED' },
+      { status: 'SUPERSEDED' },
+      { status: 'QUEUED', isRequested: true },
+    ]);
+  });
+
+  it('restarts a review that a run had already cut off', async () => {
+    const event = newPullRequest();
+    await caseOf(event, { status: 'RESOLVED_APPROVED' });
+    await caseOf(event, { status: 'SUPERSEDED' });
+
+    await expect(verdict.docket.openCase(changed(event))).resolves.toStrictEqual(openedCase);
   });
 });

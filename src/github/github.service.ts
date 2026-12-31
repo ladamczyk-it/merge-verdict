@@ -103,7 +103,7 @@ type ReviewPurpose = 'final' | 'unreviewable';
 
 const reviewMarkerFor = (
   { id, createdAt }: Pick<ReviewCase, 'id' | 'createdAt'>,
-  purpose: ReviewPurpose | 'opener'
+  purpose: ReviewPurpose | 'opener' | 'hint'
 ): string => `<!-- merge-verdict:case=${id}-${createdAt.getTime()}:${purpose} -->`;
 
 const isMarked =
@@ -273,12 +273,13 @@ export class GitHubService {
     return markedReviewId;
   }
 
-  async postOpener(
+  async postCaseComment(
     reviewCase: Pick<ReviewCase, 'id' | 'createdAt' | 'repo' | 'prNumber' | 'installationId'>,
-    body: string
+    body: string,
+    purpose: 'opener' | 'hint' = 'opener'
   ): Promise<void> {
     const octokit = this.installations.for(reviewCase.installationId);
-    const marker = reviewMarkerFor(reviewCase, 'opener');
+    const marker = reviewMarkerFor(reviewCase, purpose);
     const { owner, repo, pull_number: issue_number } = pullRequestParameters(reviewCase);
 
     try {
@@ -289,7 +290,7 @@ export class GitHubService {
         body: buildBody(body, marker),
       });
     } catch (error) {
-      throw toVerdictError('post opener comment', error);
+      throw toVerdictError(`post ${purpose} comment`, error);
     }
   }
 
@@ -362,6 +363,16 @@ export class GitHubService {
     );
 
     return { threads, mainThread, reviews };
+  }
+
+  async readPullRequest(pullRequest: PullRequestRef): Promise<{ state: string }> {
+    const octokit = this.installations.for(pullRequest.installationId);
+
+    try {
+      return (await octokit.rest.pulls.get(pullRequestParameters(pullRequest))).data;
+    } catch (error) {
+      throw toVerdictError('read pull request', error);
+    }
   }
 
   async readPullRequestState(

@@ -71,6 +71,13 @@ type PullRequestEvent = Pick<
   'repo' | 'prNumber' | 'baseRef' | 'headRef' | 'baseSha' | 'headSha' | 'prTitle' | 'prBody'
 > & { prUpdatedAt: Date; installationId: bigint };
 
+type OpenOptions = { delaySeconds?: number; isRequested?: boolean };
+
+type OpenAnswer =
+  | { caseId: number; createdAt: Date; startAfter: Date }
+  | { caseId: number; hintDueAt: Date }
+  | { ignored: string };
+
 // The statuses of a case that a run has taken and is working on.
 const takenStatuses: CaseStatus[] = ['IN_PROGRESS', 'AWAITING_JUDGE'];
 
@@ -90,6 +97,7 @@ const silentStop = 'the run stopped without recording an error';
 
 type TakeChanges = {
   status: CaseStatus;
+  startAfter?: null;
   lockedAt?: Date;
   retryCount?: number;
   lastError?: string;
@@ -102,7 +110,9 @@ const changesOnTake = (found: Case, retryLimit: number): TakeChanges | null => {
   const taken = { status: statusBefore(nextRole), lockedAt: now };
 
   if (status === 'QUEUED') {
-    return taken;
+    const isWaiting = found.startAfter !== null && found.startAfter > now;
+
+    return isWaiting ? null : { ...taken, startAfter: null };
   }
 
   if (status === 'RETRY_WAIT') {
@@ -129,6 +139,30 @@ const resolvedStatuses: Record<ReviewEvent, CaseStatus> = {
 
 // Over without a review.
 const cutOffStatuses: CaseStatus[] = ['SUPERSEDED', 'FAILED_PERMANENT'];
+
+// The code moved on after a verdict: no new case, only a hint, once per verdict.
+const noteChange = async (
+  tx: Prisma.TransactionClient,
+  reviewed: Case,
+  { headSha, baseRef, prUpdatedAt, installationId }: PullRequestEvent,
+  dueAt: Date
+): Promise<OpenAnswer> => {
+  const isSameCommit = reviewed.headSha === headSha && reviewed.baseRef === baseRef;
+  const hintDueAt = isSameCommit || reviewed.hintedAt ? null : dueAt;
+
+  await tx.case.update({
+    where: { id: reviewed.id },
+    data: { prUpdatedAt, installationId, hintDueAt },
+  });
+
+  if (isSameCommit) {
+    return { ignored: 'this commit already has a case' };
+  }
+
+  return hintDueAt
+    ? { caseId: reviewed.id, hintDueAt }
+    : { ignored: 'a new review starts only on request' };
+};
 
 const loadedCaseParts = {
   claims: { orderBy: { id: 'asc' } },
@@ -193,9 +227,11 @@ export class DocketService {
   constructor(private readonly prisma: PrismaService) {}
 
   async openCase(
-    pullRequest: PullRequestEvent
-  ): Promise<{ caseId: number; createdAt: Date } | { ignored: string }> {
+    pullRequest: PullRequestEvent,
+    { delaySeconds = 0, isRequested = false }: OpenOptions = {}
+  ): Promise<OpenAnswer> {
     const { repo, prNumber, headSha, baseRef, prUpdatedAt, installationId } = pullRequest;
+    const startAfter = new Date(Date.now() + delaySeconds * 1000);
 
     // The adapter has one connection: a query outside `tx` would join this transaction.
     return this.prisma.$transaction(async (tx) => {
@@ -211,8 +247,28 @@ export class DocketService {
         where: { repo, prNumber },
         orderBy: { id: 'desc' },
       });
+      const isRunning = newest !== null && runningStatuses.includes(newest.status);
+      // A newer case is the only other thing that supersedes, so a superseded newest one was cut off
+      // by a push or a draft before its webhook got here: it is still owed a review.
+      const isUnfinished = isRunning || newest?.status === 'SUPERSEDED';
+
+      if (!isRequested && newest && !isUnfinished) {
+        const reviewed = await tx.case.findFirst({
+          where: { repo, prNumber, status: { in: Object.values(resolvedStatuses) } },
+          orderBy: { id: 'desc' },
+        });
+
+        if (reviewed) {
+          return noteChange(tx, reviewed, pullRequest, startAfter);
+        }
+      }
+
       const isSameCommit = newest?.headSha === headSha && newest.baseRef === baseRef;
-      const match = isSameCommit && matchableStatuses.includes(newest.status) ? newest : null;
+      // A request reviews a commit again, but not while a review of it is waiting or running.
+      const canMatch = isRequested
+        ? isRunning
+        : newest !== null && matchableStatuses.includes(newest.status);
+      const match = isSameCommit && canMatch ? newest : null;
 
       await tx.case.updateMany({
         where: { repo, prNumber, status: { in: runningStatuses }, id: { not: match?.id } },
@@ -227,10 +283,54 @@ export class DocketService {
         return { ignored: 'this commit already has a case' };
       }
 
-      const { id, createdAt } = await tx.case.create({ data: pullRequest });
+      await tx.case.updateMany({ where: { repo, prNumber }, data: { hintDueAt: null } });
 
-      return { caseId: id, createdAt };
+      const { id, createdAt } = await tx.case.create({
+        data: {
+          ...pullRequest,
+          startAfter,
+          isRequested: isRequested || (isUnfinished && newest.isRequested),
+        },
+      });
+
+      return { caseId: id, createdAt, startAfter };
     });
+  }
+
+  /** Whether the last review of the pull request was asked for by comment. */
+  async wasRequested(repo: string, prNumber: number): Promise<boolean> {
+    const newest = await this.prisma.case.findFirst({
+      where: { repo, prNumber },
+      orderBy: { id: 'desc' },
+    });
+
+    return newest?.isRequested ?? false;
+  }
+
+  /** `false` when the hint is not due, or somebody else took it. */
+  async takeHint(caseId: number): Promise<boolean> {
+    const now = new Date();
+    const { count } = await this.prisma.case.updateMany({
+      where: { id: caseId, hintedAt: null, hintDueAt: { lte: now } },
+      data: { hintedAt: now, hintDueAt: null },
+    });
+
+    return count > 0;
+  }
+
+  /** So that the next change tries again. */
+  async releaseHint(caseId: number): Promise<void> {
+    await this.prisma.case.update({ where: { id: caseId }, data: { hintedAt: null } });
+  }
+
+  async dueHintIds(): Promise<number[]> {
+    const due = await this.prisma.case.findMany({
+      where: { hintedAt: null, hintDueAt: { lte: new Date() } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+
+    return due.map(({ id }) => id);
   }
 
   async retryCase(caseId: number): Promise<{ caseId: number } | { refused: string } | null> {
@@ -267,6 +367,7 @@ export class DocketService {
           status: 'QUEUED',
           retryCount: 0,
           nextRetryAt: null,
+          startAfter: null,
           lastError: null,
           lockedAt: null,
         },
@@ -354,7 +455,7 @@ export class DocketService {
         OR: [
           { status: 'RETRY_WAIT', nextRetryAt: { lte: now } },
           { status: { in: takenStatuses }, lockedAt: { lt: staleBefore } },
-          { status: 'QUEUED' },
+          { status: 'QUEUED', OR: [{ startAfter: null }, { startAfter: { lte: now } }] },
         ],
       },
       select: { id: true },
@@ -367,7 +468,7 @@ export class DocketService {
   async takeCase(
     caseId: number,
     retryLimit: number
-  ): Promise<Pick<Case, 'status' | 'retryCount'> | null> {
+  ): Promise<(Pick<Case, 'status' | 'retryCount'> & { isOpenerDue?: true }) | null> {
     const found = await this.prisma.case.findUnique({ where: { id: caseId } });
     const changes = found && changesOnTake(found, retryLimit);
 
@@ -382,9 +483,15 @@ export class DocketService {
       data: changes,
     });
 
-    return count > 0
-      ? { status: changes.status, retryCount: changes.retryCount ?? retryCount }
-      : null;
+    if (count === 0) {
+      return null;
+    }
+
+    return {
+      status: changes.status,
+      retryCount: changes.retryCount ?? retryCount,
+      ...(found.status === 'QUEUED' && found.startAfter && { isOpenerDue: true as const }),
+    };
   }
 
   async saveFailure(

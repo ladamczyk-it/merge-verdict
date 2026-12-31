@@ -405,3 +405,16 @@ describe('a thread without comments', () => {
     await expect(read()).resolves.toMatchObject({ threads: [] });
   });
 });
+
+describe('a request for a review', () => {
+  it('is not read, unlike a comment that only mentions the command', async () => {
+    github.mainThread.push(
+      { ...comment('1'), body: ' /mv-review\n' },
+      { ...comment('2'), body: 'Run /mv-review later' }
+    );
+
+    const { mainThread } = await read();
+
+    expect(mainThread.map(({ id }) => id)).toStrictEqual([2n]);
+  });
+});

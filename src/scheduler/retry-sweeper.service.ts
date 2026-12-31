@@ -5,6 +5,7 @@ import { CronJob } from 'cron';
 import { messageOf } from '#src/common/message-of.js';
 import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import { DocketService } from '#src/verdict/docket.service.js';
+import { NoticesService } from '#src/verdict/notices.service.js';
 import { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class RetrySweeperService implements OnApplicationBootstrap {
   constructor(
     private readonly docket: DocketService,
     private readonly queue: VerdictQueue,
+    private readonly notices: NoticesService,
     private readonly config: VerdictConfig,
     private readonly schedulerRegistry: SchedulerRegistry
   ) {}
@@ -36,6 +38,11 @@ export class RetrySweeperService implements OnApplicationBootstrap {
   async sweep(): Promise<void> {
     for (const caseId of await this.docket.dueCaseIds()) {
       this.queue.enqueue(caseId);
+    }
+
+    // The timers of a hint are in memory too.
+    for (const caseId of await this.docket.dueHintIds()) {
+      await this.notices.postHint(caseId);
     }
   }
 }

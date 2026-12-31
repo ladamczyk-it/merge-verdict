@@ -113,3 +113,43 @@ export const readPullRequestEvent = async (body: unknown): Promise<PullRequestEv
 
   return dto;
 };
+
+export class CommentEventDto {
+  @Matches(repoPattern)
+  repo: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(maxInt32)
+  prNumber: number;
+
+  @IsString()
+  @IsNotEmpty()
+  authorLogin: string;
+
+  @IsString()
+  @IsNotEmpty()
+  authorType: string;
+}
+
+/** `undefined`: not a new comment on a pull request. */
+export const readCommentEvent = async (
+  body: unknown
+): Promise<(CommentEventDto & { text: unknown }) | undefined> => {
+  const event = body as Unchecked;
+  const issue = event?.issue;
+
+  if ((event?.action as unknown) !== 'created' || !issue?.pull_request) {
+    return undefined;
+  }
+
+  const comment = event?.comment;
+  const dto = await parseAndValidate(CommentEventDto, {
+    repo: event?.repository?.full_name,
+    prNumber: issue.number,
+    authorLogin: comment?.user?.login,
+    authorType: comment?.user?.type,
+  });
+
+  return Object.assign(dto, { text: comment?.body });
+};

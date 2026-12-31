@@ -11,7 +11,7 @@ The service runs as a self-hosted Docker container backed by SQLite and uses you
 
 [Diagram source (Mermaid)](./diagrams/review-overview.mmd)
 
-1. **Intake**: GitHub sends a `pull_request` webhook. Merge Verdict verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, title skip rules, and author write access, then opens a **case** in SQLite with that installation ID.
+1. **Intake**: GitHub sends a `pull_request` webhook. Merge Verdict verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, title skip rules, and author write access, then opens a **case** in SQLite with that installation ID, which starts after `webhook_delay_seconds`. After a verdict, a push only posts a hint, and a `/mv-review` comment (an `issue_comment` webhook) opens the next case.
 2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/merge-verdict`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
 3. **Debate in inline threads**:
    - The **prosecutor** raises numbered claims (`C1`, `C2`, ...) from the diff and preflight facts (and checks carried claims on follow-up reviews).

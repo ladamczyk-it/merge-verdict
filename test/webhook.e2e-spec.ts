@@ -105,7 +105,9 @@ describe('POST /webhooks/github', () => {
     const response = await deliverSigned({ installation: { id: 456 } }, headers);
 
     expect(response.status).toBe(202);
-    expect(response.body).toStrictEqual({ ignored: 'only pull_request events start a case' });
+    expect(response.body).toStrictEqual({
+      ignored: 'only pull_request and issue_comment events are handled',
+    });
   });
 
   const pingOfSize = (bytes: number) => ({

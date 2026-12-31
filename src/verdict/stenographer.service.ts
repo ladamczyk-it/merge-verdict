@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { GitHubError } from '#src/github/github-error.js';
 import { GitHubService } from '#src/github/github.service.js';
 
+import { isReviewCommand } from './comments.js';
 import { findSuggestions } from './suggestions.js';
 import { cleanText } from './untrusted-text.js';
 
@@ -167,6 +168,11 @@ export class StenographerService {
     }
 
     for (const comment of mainThread) {
+      // A request for a review, not something said to the court.
+      if (isReviewCommand(comment.body)) {
+        continue;
+      }
+
       const record = await recordOfOthers(comment);
 
       if (record) {

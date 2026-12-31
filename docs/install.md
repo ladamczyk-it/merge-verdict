@@ -22,7 +22,8 @@ Merge Verdict authenticates strictly as a GitHub App so it posts as `<app-name>[
 4. Under **Repository permissions**, grant only:
    - **Pull requests**: Read and write
    - **Contents**: Read and write _(required by GitHub to resolve and reopen review threads)_
-5. Under **Subscribe to events**, check **Pull request**.
+   - **Issues**: Read-only _(without it GitHub does not offer the **Issue comment** event)_
+5. Under **Subscribe to events**, check **Pull request** and **Issue comment**. An App that already exists needs the same permission and event; each installation must then approve the new permission before comments arrive.
 6. Create the app, then **Generate a private key** (downloads a `.pem` file).
 7. _(Optional)_ Upload [`docs/assets/github-app-icon.png`](assets/github-app-icon.png) under **Display information → Logo** as the app avatar.
 8. Note the **App ID**.
@@ -171,7 +172,7 @@ In your **GitHub App settings** (not per-repository webhooks):
 1. **Payload URL**: `https://<your-public-host>/webhooks/github`
 2. **Content type**: `application/json` _(form-encoded payloads are silently ignored)_
 3. **Secret**: same value as `GITHUB_WEBHOOK_SECRET`
-4. **Events**: **Pull request**
+4. **Events**: **Pull request** and **Issue comment**
 
 Make sure your reverse proxy or tunnel forwards **only** `/webhooks/github` to `http://127.0.0.1:3000/webhooks/github` and blocks everything else (`/cases`, `/health`, etc.).
 
@@ -225,12 +226,16 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
    ```
 4. Confirm Merge Verdict opens inline review threads (if any claims are raised) and posts a single final review titled `Approved by Merge Verdict`, `Changes requested by Merge Verdict`, or `Reviewed by Merge Verdict without approval`.
 
+## Asking for another review
+
+A review starts `webhook_delay_seconds` (default 60) after the webhook, and another push starts the wait again. Once a pull request has a verdict, later pushes start nothing: Merge Verdict posts one hint, and a comment whose whole text is `/mv-review`, in the pull request's main conversation, asks for a new review. Anyone with write access can post it, with or without new commits, also on a pull request that `skip_titles` or the bot-author rule leaves out. Drafts and closed pull requests are not reviewed.
+
 ## Troubleshooting
 
 | Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                               |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                 |
-| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, its title matches no `skip_titles` rule, author is not a bot and has write access.                                                       |
+| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` comment, action is in `TARGET_EVENTS`, PR is not a draft, its title matches no `skip_titles` rule, author is not a bot and has write access.                             |
 | Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list. |
 | `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                      |
 | `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                   |

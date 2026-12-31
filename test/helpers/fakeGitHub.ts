@@ -128,6 +128,8 @@ export const fakeGitHub = () => {
       headRefOid: reviewCase.headSha,
       updatedAt: '2026-12-24T10:00:00Z',
     } as { isDraft: boolean; headRefOid: string; updatedAt: string } | null,
+    /** What REST answers for the pull request. */
+    restPullRequest: undefined as object | undefined,
     /** Whether the App opened the pull request. */
     isOwnPullRequest: false,
     /** Every request but those for a token, which are in `tokenRequests`. */
@@ -291,6 +293,10 @@ export const fakeGitHub = () => {
 
     if (method === 'POST' && /\/issues\/\d+\/comments$/.test(path)) {
       return post((id) => mainThread.push(ownComment(id, body?.body as string)));
+    }
+
+    if (method === 'GET' && /\/pulls\/\d+$/.test(path)) {
+      return json(JSON.stringify(github.restPullRequest));
     }
 
     const login = /\/collaborators\/([^/]+)\/permission$/.exec(path)?.[1];
