@@ -2,6 +2,10 @@
 max_turns: 5
 block_on_severities: ['BLOCKER']
 
+# Seconds between a webhook and the review it starts, so that a last fix or reply gets in first.
+# Another push starts the wait again. 0 turns it off.
+webhook_delay_seconds: 60
+
 # Pull requests with a matching title get no review. Keys are owner/name, or '*' for every repository;
 # values are case-sensitive JavaScript regexes.
 # skip_titles:

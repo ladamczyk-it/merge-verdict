@@ -49,7 +49,7 @@ const methods: [string, (forCase: typeof reviewCase) => Promise<unknown>][] = [
     },
   ],
   ['submitReview', (forCase) => service.submitReview(forCase, 'COMMENT', 'Summary.')],
-  ['postOpener', (forCase) => service.postOpener(forCase, 'Opening.')],
+  ['postCaseComment', (forCase) => service.postCaseComment(forCase, 'Opening.')],
   [
     'dismissBlockingReviews',
     (forCase) => {
@@ -159,7 +159,7 @@ describe('postUnconfiguredNotice', () => {
     );
     expect(service.isListedInstallation(999n)).toBe(false);
     await expect(
-      service.postOpener({ ...reviewCase, installationId: 999n }, 'Should fail.')
+      service.postCaseComment({ ...reviewCase, installationId: 999n }, 'Should fail.')
     ).rejects.toThrow('installation 999 is not listed in GITHUB_APP_INSTALLATION_ID');
   });
 

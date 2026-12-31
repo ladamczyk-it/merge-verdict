@@ -139,6 +139,121 @@ describe('a pull request whose title matches a skip rule', () => {
   });
 });
 
+const comment = (body: string, user = { login: 'octocat', type: 'User' }) => ({
+  action: 'created',
+  installation: { id: 456 },
+  repository: { full_name: repo },
+  issue: { number: 7, pull_request: {} },
+  comment: { body, user },
+});
+
+const deliverComment = (payload: object) => {
+  const body = JSON.stringify(payload);
+
+  return request(app.getHttpServer())
+    .post('/webhooks/github')
+    .set({
+      'content-type': 'application/json',
+      'x-github-event': 'issue_comment',
+      'x-hub-signature-256': sign(body),
+    })
+    .send(body);
+};
+
+describe('a push after a verdict', () => {
+  it('opens no case and posts one hint; the command then opens one', async () => {
+    await deliver(event());
+    await settle();
+    const [first] = await cases();
+    await database.case.update({ where: { id: first.id }, data: { status: 'RESOLVED_APPROVED' } });
+    const headSha = 'c'.repeat(40);
+
+    await deliver(
+      event({
+        action: 'synchronize',
+        headSha,
+        pullRequest: { updated_at: '2026-12-24T10:05:00Z' },
+      })
+    );
+    await settle();
+
+    await expect(cases()).resolves.toHaveLength(1);
+    expect(github.mainThread.map(({ body }) => body)).toContainEqual(
+      expect.stringContaining(`case=${first.id}-${first.createdAt.getTime()}:hint`)
+    );
+
+    github.restPullRequest = {
+      ...event({ headSha, pullRequest: { updated_at: '2026-12-24T10:06:00Z' } }).pull_request,
+      state: 'open',
+    };
+    const response = await deliverComment(comment(' /mv-review '));
+    await settle();
+
+    const [, second] = await cases();
+    expect(response.body).toStrictEqual({ caseId: second.id });
+    expect(second).toMatchObject({ headSha, isRequested: true });
+    expect(runIds()).toStrictEqual([first.id, second.id]);
+  });
+});
+
+describe('a hint that cannot be posted', () => {
+  it('is tried again on the next push', async () => {
+    await deliver(event());
+    await settle();
+    const [first] = await cases();
+    await database.case.update({ where: { id: first.id }, data: { status: 'RESOLVED_APPROVED' } });
+    const push = (headSha: string, updatedAt: string) =>
+      deliver(event({ action: 'synchronize', headSha, pullRequest: { updated_at: updatedAt } }));
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    github.refuse(500);
+
+    await push('c'.repeat(40), '2026-12-24T10:05:00Z');
+    await settle();
+    await push('d'.repeat(40), '2026-12-24T10:06:00Z');
+    await settle();
+
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining(`case ${first.id}`));
+    expect(github.mainThread.filter(({ body }) => body.includes(':hint'))).toHaveLength(1);
+  });
+});
+
+describe('a comment that opens no case', () => {
+  // Each differs from a comment that would open one in a single trait.
+  it.each([
+    ['other text', comment('please /mv-review'), 'write', 'open'],
+    ['a bot', comment('/mv-review', { login: 'ci', type: 'Bot' }), 'write', 'open'],
+    ['a reader', comment('/mv-review'), 'read', 'open'],
+    ['a closed pull request', comment('/mv-review'), 'write', 'closed'],
+  ])('is ignored for %s', async (_what, payload, permission, state) => {
+    github.permission = permission;
+    github.restPullRequest = { ...event().pull_request, state };
+
+    const response = await deliverComment(payload);
+
+    expect(response.body).toStrictEqual({ ignored: expect.any(String) });
+    await expect(cases()).resolves.toStrictEqual([]);
+  });
+});
+
+describe('a delayed webhook', () => {
+  it('runs the case and posts the opener only when the wait ends', async () => {
+    app.get(VerdictConfig).webhook_delay_seconds = 1;
+
+    await deliver(event());
+    await settle();
+
+    expect(runIds()).toStrictEqual([]);
+    expect(github.mainThread).toStrictEqual([]);
+
+    await sleep(1000);
+
+    const [created] = await cases();
+    expect(runIds()).toStrictEqual([created.id]);
+    expect(github.mainThread).toHaveLength(1);
+  });
+});
+
 describe('a new commit on the pull request', () => {
   it('supersedes the running case and runs a new one', async () => {
     await deliver(event());
@@ -389,7 +504,7 @@ describe('an event with a malformed field', () => {
 });
 
 describe('an access check that GitHub does not answer', () => {
-  const unavailable = 'GitHub did not say whether the author has write access';
+  const unavailable = 'GitHub did not say whether the user has write access';
 
   it('answers a refusal with 503, no case and one warning', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

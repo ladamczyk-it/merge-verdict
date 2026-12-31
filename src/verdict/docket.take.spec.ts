@@ -260,3 +260,12 @@ describe('DocketService.saveFailure with a long error', () => {
     });
   });
 });
+
+describe('DocketService.takeCase on a case that still waits', () => {
+  it('is not taken or due until its wait ends', async () => {
+    const id = await verdict.createCase({ startAfter: secondsFromNow(60) });
+
+    await expect(verdict.docket.takeCase(id, 10)).resolves.toBeNull();
+    await expect(verdict.docket.dueCaseIds()).resolves.not.toContain(id);
+  });
+});

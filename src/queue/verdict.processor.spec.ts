@@ -11,11 +11,13 @@ import { minutesAgo, secondsFromNow } from '../../test/helpers/time.js';
 import { VerdictProcessor } from './verdict.processor.js';
 
 import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
+import type { NoticesService } from '#src/verdict/notices.service.js';
 import type { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 
 let verdict: FakeVerdict;
 let run: ReturnType<typeof jest.fn<OrchestratorService['run']>>;
 let processor: VerdictProcessor;
+let postOpener: ReturnType<typeof jest.fn<NoticesService['postOpener']>>;
 let logged: Record<'log' | 'warn' | 'error', jest.SpiedFunction<Logger['log']>>;
 
 beforeEach(async () => {
@@ -24,10 +26,12 @@ beforeEach(async () => {
     jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
   logged = { log: silence('log'), warn: silence('warn'), error: silence('error') };
   run = jest.fn<OrchestratorService['run']>().mockResolvedValue();
+  postOpener = jest.fn<NoticesService['postOpener']>().mockResolvedValue();
   const config = { retry: { max_retry_attempts: 5, backoff_minutes: [2, 5, 15] } };
   processor = new VerdictProcessor(
     verdict.docket,
     { run } as unknown as OrchestratorService,
+    { postOpener } as unknown as NoticesService,
     config as VerdictConfig
   );
 });
@@ -52,6 +56,20 @@ describe('a case that is taken', () => {
 
     expect(run.mock.calls).toStrictEqual([[id]]);
     await expect(verdict.docket.load(id)).resolves.toStrictEqual(left);
+  });
+});
+
+describe('a case whose wait has ended', () => {
+  it('gets its opener before the run, and only the first time', async () => {
+    const id = await verdict.createCase({ startAfter: minutesAgo(1) });
+    run.mockImplementation(() => Promise.reject(new RetryableError('busy')));
+
+    await processCase(id);
+    await verdict.prisma.case.update({ where: { id }, data: { nextRetryAt: minutesAgo(1) } });
+    await processCase(id);
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(postOpener.mock.calls).toStrictEqual([[id]]);
   });
 });
 

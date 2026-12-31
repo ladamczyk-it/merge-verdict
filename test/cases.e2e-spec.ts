@@ -127,6 +127,10 @@ describe('GET /cases/:id', () => {
       updatedAt: serialisedCreatedAt,
       resolvedAt: null,
       prUpdatedAt: null,
+      startAfter: null,
+      isRequested: false,
+      hintDueAt: null,
+      hintedAt: null,
       claims: [claimBody('C2'), claimBody('C1')],
       events: [eventBody(1), eventBody(2)],
     });

@@ -238,6 +238,15 @@ export function finalReviewText(reviewCase: ReviewedCase, review: FinalReview): 
   ].join('\n\n');
 }
 
+const reviewCommand = '/mv-review';
+
+export const isReviewCommand = (body: unknown): boolean =>
+  typeof body === 'string' && body.trim() === reviewCommand;
+
+export function hintText(): string {
+  return `Code changed. If you want a new automatic review, comment \`${reviewCommand}\`.`;
+}
+
 export function openerText(caseId: number): string {
   return `Case ${caseId} has been registered. The court will begin the hearing shortly.`;
 }

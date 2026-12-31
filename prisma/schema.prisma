@@ -70,6 +70,10 @@ model Case {
   updatedAt      DateTime    @updatedAt
   resolvedAt     DateTime?
   prUpdatedAt    DateTime? // GitHub's `updated_at` in the last event accepted for this case
+  startAfter     DateTime? // not taken before this; set while the opener comment is still to be posted
+  isRequested    Boolean     @default(false) // asked for by comment, so the automatic filters don't apply
+  hintDueAt      DateTime? // when to say that the code changed since this verdict
+  hintedAt       DateTime?
   claims         Claim[]
   events         CaseEvent[]
   feedback       RoleFeedback[]

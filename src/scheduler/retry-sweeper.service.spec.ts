@@ -8,16 +8,19 @@ import { RetrySweeperService } from './retry-sweeper.service.js';
 
 import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import type { DocketService } from '#src/verdict/docket.service.js';
+import type { NoticesService } from '#src/verdict/notices.service.js';
 import type { VerdictQueue } from '#src/queue/verdict-queue.js';
 
 let dueCaseIds: ReturnType<typeof jest.fn<DocketService['dueCaseIds']>>;
 let enqueue: ReturnType<typeof jest.fn<VerdictQueue['enqueue']>>;
 let schedulerRegistry: SchedulerRegistry;
+let postHint: ReturnType<typeof jest.fn<NoticesService['postHint']>>;
 
 const sweeper = (pollCron = '0 0 3 * * *') =>
   new RetrySweeperService(
-    { dueCaseIds } as unknown as DocketService,
+    { dueCaseIds, dueHintIds: () => Promise.resolve([4]) } as unknown as DocketService,
     { enqueue } as unknown as VerdictQueue,
+    { postHint } as unknown as NoticesService,
     { retry: { poll_cron: pollCron } } as VerdictConfig,
     schedulerRegistry
   );
@@ -25,6 +28,7 @@ const sweeper = (pollCron = '0 0 3 * * *') =>
 beforeEach(() => {
   dueCaseIds = jest.fn<DocketService['dueCaseIds']>().mockResolvedValue([3, 5, 8]);
   enqueue = jest.fn<VerdictQueue['enqueue']>();
+  postHint = jest.fn<NoticesService['postHint']>().mockResolvedValue();
   schedulerRegistry = new SchedulerRegistry();
 });
 
@@ -40,6 +44,7 @@ describe('RetrySweeperService.sweep', () => {
     await sweeper().sweep();
 
     expect(enqueue.mock.calls).toStrictEqual([[3], [5], [8]]);
+    expect(postHint.mock.calls).toStrictEqual([[4]]);
   });
 });
 

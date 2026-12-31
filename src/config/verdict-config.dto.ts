@@ -128,6 +128,12 @@ export class VerdictConfig {
   @IsIn(SEVERITIES, { each: true })
   block_on_severities: string[];
 
+  /** How long a webhook waits before it is acted on; another push starts the wait again. */
+  @IsInt()
+  @Min(0)
+  @Max(3600)
+  webhook_delay_seconds: number = 60;
+
   @IsObject()
   @ValidateNested()
   @Type(() => RetryConfig)

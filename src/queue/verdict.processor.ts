@@ -4,6 +4,7 @@ import { Prisma } from '#generated/prisma/client.js';
 import { RetryableError } from '#src/common/retryable-error.js';
 import { VerdictConfig } from '#src/config/verdict-config.dto.js';
 import { DocketService } from '#src/verdict/docket.service.js';
+import { NoticesService } from '#src/verdict/notices.service.js';
 import { OrchestratorService } from '#src/verdict/orchestrator.service.js';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class VerdictProcessor implements OnModuleDestroy {
   constructor(
     private readonly docket: DocketService,
     private readonly orchestrator: OrchestratorService,
+    private readonly notices: NoticesService,
     private readonly config: VerdictConfig
   ) {}
 
@@ -37,6 +39,10 @@ export class VerdictProcessor implements OnModuleDestroy {
     if (taken.status === 'FAILED_PERMANENT') {
       this.logger.error(`Case ${caseId} failed: no retry left for a run that stopped silently`);
       return;
+    }
+
+    if (taken.isOpenerDue) {
+      await this.notices.postOpener(caseId);
     }
 
     try {

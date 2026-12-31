@@ -19,6 +19,8 @@ import { appEnv } from '../../test/helpers/fakeGitHub.js';
 import { VerdictQueue } from './verdict-queue.js';
 import { VerdictProcessor } from './verdict.processor.js';
 
+import type { NoticesService } from '#src/verdict/notices.service.js';
+
 import type { VerdictConfig } from '#src/config/verdict-config.dto.js';
 
 const notListed = 'installation 999 is not listed in GITHUB_APP_INSTALLATION_ID';
@@ -35,7 +37,12 @@ beforeEach(async () => {
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   const config = { retry: { max_retry_attempts: 5, backoff_minutes: [2, 5, 15] } };
-  processor = new VerdictProcessor(court.docket, court.orchestrator, config as VerdictConfig);
+  processor = new VerdictProcessor(
+    court.docket,
+    court.orchestrator,
+    { postOpener: () => Promise.resolve() } as unknown as NoticesService,
+    config as VerdictConfig
+  );
 });
 
 afterEach(async () => {
