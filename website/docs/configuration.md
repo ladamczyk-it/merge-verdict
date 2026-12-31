@@ -1,13 +1,15 @@
 ---
 title: 'Merge Verdict configuration and operations'
 sidebar_label: 'Configuration'
-description: 'Reference for Merge Verdict environment variables, verdict.config.yaml options, HTTP endpoints, health checks, upgrades, and case retry commands.'
+description: 'Configure Merge Verdict environment variables, verdict.config.yaml options like skip_titles, HTTP endpoints, health checks, and case retries.'
 keywords:
-  - merge verdict config
+  - Merge Verdict configuration
   - verdict.config.yaml
+  - skip_titles
   - environment variables
+  - GitHub webhook
   - health endpoint
-  - operations
+  - self-hosted Docker
 sidebar_position: 4
 ---
 
@@ -20,7 +22,7 @@ Configured in `.env` (loaded at startup):
 | Variable                     | Required | Default                                               | Description                                                                                                              |
 | ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
-| `MERGE_VERDICT_VERSION`      | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
+| `MERGE_VERDICT_VERSION`      | No       | `0.4.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
 | `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                            |
 | `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                         |
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
@@ -45,6 +47,12 @@ Validated strictly at boot via `class-validator` (`VerdictConfig`). An invalid f
 ```yaml
 max_turns: 5
 block_on_severities: ['BLOCKER']
+
+# Pull requests with a matching title get no review. Keys are owner/name, or '*' for every repository;
+# values are case-sensitive JavaScript regexes.
+# skip_titles:
+#   '*': ['^chore\(deps\)']
+#   'owner/name': ['^chore: sync with cli-template']
 
 retry:
   poll_cron: '*/60 * * * * *'
@@ -90,6 +98,7 @@ roles:
 
 ### Notable constraints
 
+- **`skip_titles`**: Optional. Maps `owner/name` or `'*'` (every repository) to a list of case-sensitive JavaScript regexes, for example `'owner/name': ['^chore: sync with cli-template']`. A pull request whose title matches its repository's list or the `'*'` list opens no case and gets no comment. A renamed pull request is reviewed from its next push, reopen or ready-for-review.
 - **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
 - **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
 - **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).
@@ -104,6 +113,39 @@ Changes to `verdict.config.yaml` take effect only after a restart:
 
 ```bash
 docker compose up -d --force-recreate
+```
+
+## How do I skip pull requests by title?
+
+Add the optional `skip_titles` map to `verdict.config.yaml` to ignore matching pull requests before opening a case or posting any comment:
+
+```yaml
+skip_titles:
+  '*': ['^chore\(deps\)']
+  'owner/name': ['^chore: sync with cli-template']
+```
+
+- **Keys**: Either `'*'` (applies to every repository) or an exact `owner/name` repository slug (matched case-insensitively, as on GitHub). Wildcard repository patterns such as `'acme/*'` are rejected at startup.
+- **Patterns**: Lists of non-empty, valid **case-sensitive** JavaScript regular expressions tested against the pull request title. An empty pattern (`''`), non-string entry, or invalid regex stops startup validation.
+- **Behavior**: Checked during `POST /webhooks/github` intake after the bot check and before the GitHub write-access check. A pull request whose title matches any rule under its repository key or under `'*'` opens no case in SQLite, posts no comment on GitHub, and receives HTTP `202`:
+
+  ```json
+  { "ignored": "the title matches a skip rule" }
+  ```
+
+- **Renamed pull requests**: Because `edited` events only start a case when the base branch changes, renaming a skipped pull request does not immediately trigger a review; it is reviewed from its next push (`synchronize`), `reopened`, or `ready_for_review` event.
+
+Apply the configuration change and watch the logs for skipped deliveries:
+
+```bash
+docker compose up -d --force-recreate
+docker compose logs -f merge-verdict
+```
+
+When a pull request title matches a rule, Merge Verdict logs:
+
+```text
+owner/name#42: skipped, the title matches a skip rule
 ```
 
 ## HTTP endpoints

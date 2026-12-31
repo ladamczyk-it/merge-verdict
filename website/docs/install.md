@@ -3,12 +3,13 @@ title: 'Install Merge Verdict with Docker Compose'
 sidebar_label: 'Installation'
 description: 'Set up Merge Verdict with Docker Compose on Linux or Raspberry Pi, create the GitHub App, authenticate Claude Code and agy, and wire the webhook.'
 keywords:
-  - merge verdict install
-  - docker compose
-  - github app
-  - raspberry pi
-  - claude code
-  - antigravity
+  - Merge Verdict install
+  - Docker Compose
+  - self-hosted Docker
+  - GitHub App
+  - Raspberry Pi
+  - Claude Code
+  - Antigravity CLI
 sidebar_position: 2
 ---
 
@@ -247,7 +248,7 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
 | Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                               |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Webhook gets `503`                         | GitHub write-access check failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                 |
-| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, author is not a bot and has write access.                                                                                                |
+| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request`, action is in `TARGET_EVENTS`, PR is not a draft, its title matches no `skip_titles` rule, author is not a bot and has write access.                                                       |
 | Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list. |
 | `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                      |
 | `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                   |
@@ -268,7 +269,7 @@ npm run dev
 Useful scripts:
 
 - `npm test` — regenerates Prisma client, resets `var/test.db`, runs Jest with coverage.
-- `npm run typecheck` — runs `tsc --noEmit`.
+- `npm run typecheck` — generates Prisma client and runs `tsc --noEmit`.
 - `npm run qoq:check` — runs lint, format, knip, duplication, and disable-justification checks.
 - `npm run build` — generates Prisma client and compiles NestJS into `build/`.
 
