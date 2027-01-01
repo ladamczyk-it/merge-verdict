@@ -24,6 +24,8 @@ describe('VerdictConfig.diff', () => {
         '**/coverage/**',
         '**/*.map',
         '**/*.snap',
+        '*.svg',
+        '*.pdf',
       ],
       max_diff_bytes: 120000,
       context_lines: 3,
