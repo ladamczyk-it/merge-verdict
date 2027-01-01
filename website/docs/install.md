@@ -247,7 +247,7 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
 
 ## How do I request another review with `/mv-review`?
 
-A review starts `webhook_delay_seconds` (default `60`) after a webhook arrives, and another push during the wait restarts the timer so a last fix or reply gets in first.
+A review triggered by a `pull_request` webhook starts `webhook_delay_seconds` (default `60`) after the webhook arrives, and another push during the wait restarts the timer so a last fix or reply gets in first.
 
 Once a pull request has a verdict, later pushes do not open a new case automatically. After the delay, Merge Verdict posts one hint comment in the pull request's main conversation:
 
@@ -255,20 +255,21 @@ Once a pull request has a verdict, later pushes do not open a new case automatic
 Code changed. If you want a new automatic review, comment `/mv-review`.
 ```
 
-To start the next review round, post a comment in the pull request's **main conversation** whose entire trimmed text is `/mv-review`:
+To start a review right away—either for the next round after a verdict or to skip the wait on a queued commit—post a comment in the pull request's **main conversation** whose entire trimmed text is `/mv-review`:
 
+- **No delay**: `/mv-review` skips `webhook_delay_seconds` and starts immediately. If a case for the same commit is already queued and waiting out the delay, `/mv-review` ends its wait and runs that case once right away.
 - **Who can run it**: Any GitHub user (not a bot) with **write access** to the repository.
 - **When it runs**: Works with or without new commits, and also overrides `skip_titles` and the bot-author rule. Comments that mention `/mv-review` alongside other text are ignored.
 - **Skipped states**: Draft and closed pull requests are not reviewed.
 - **Required App setup**: Your GitHub App must have **Issues: Read-only** permission and subscribe to the **Issue comment** event (existing installations must approve the permission update before comments arrive).
 
-Inspect a queued requested review locally before its delay ends:
+Inspect the requested review locally:
 
 ```bash
-curl -s "http://127.0.0.1:3000/cases?status=QUEUED"
+curl -s "http://127.0.0.1:3000/cases?limit=5"
 ```
 
-The returned case entry includes `"isRequested": true` and a `"startAfter"` timestamp showing when the opener comment will be posted and the review will begin.
+The returned case entry includes `"isRequested": true` and a `"startAfter"` timestamp set immediately (no `webhook_delay_seconds` wait), moving into `IN_PROGRESS` as soon as the queue is free.
 
 ## Troubleshooting
 

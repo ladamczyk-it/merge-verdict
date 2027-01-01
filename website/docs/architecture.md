@@ -54,7 +54,7 @@ The judge only rules on `UPHELD` deadlocks and never states an approval verdict 
 
 ## Case lifecycle & recovery
 
-Every accepted `pull_request` or `/mv-review` `issue_comment` webhook creates a `Case` row in SQLite, scheduled to start after `webhook_delay_seconds` (`startAfter`). The opener comment is posted only once the wait ends and the case is taken. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due delayed cases and retries, post due post-verdict hints (`hintDueAt`), and recover stale locks.
+Every accepted `pull_request` webhook creates a `Case` row in SQLite scheduled to start after `webhook_delay_seconds` (`startAfter`); a `/mv-review` `issue_comment` webhook starts immediately without waiting (and ends the wait of a `QUEUED` case already waiting for the same commit). The opener comment is posted only once the wait ends and the case is taken. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due delayed cases and retries, post due post-verdict hints (`hintDueAt`), and recover stale locks.
 
 ![Lifecycle states and crash recovery transitions for a merge-verdict review case.](/diagrams/case-lifecycle.svg)
 
@@ -66,7 +66,7 @@ Every accepted `pull_request` or `/mv-review` `issue_comment` webhook creates a 
 
 ## Follow-up reviews
 
-Once a pull request has a resolved verdict, subsequent pushes do not automatically open a new case; Merge Verdict waits `webhook_delay_seconds` and posts one hint comment, and a user with write access starts the next round by commenting `/mv-review` (pushes while a case is still unfinished continue to supersede and restart it automatically). When a PR already has a prior case, the new case runs as a **follow-up**:
+Once a pull request has a resolved verdict, subsequent pushes do not automatically open a new case; Merge Verdict waits `webhook_delay_seconds` and posts one hint comment, and a user with write access starts the next round immediately (skipping `webhook_delay_seconds`) by commenting `/mv-review` (pushes while a case is still unfinished continue to supersede and restart it automatically). When a PR already has a prior case, the new case runs as a **follow-up**:
 
 1. **Carried claims**: Claims left open by cut-off cases (not yet in a summary) and settled claims (`CONCEDED`/`SUSTAINED`) from the last case with a summary are carried forward as `C1..Ck`, replying in their original GitHub threads.
 2. **Incremental diff**: `GitService.diffFollowUp` computes only the PR's new changes since `lastSummary.headSha`. It falls back to the full diff with a recorded reason when:

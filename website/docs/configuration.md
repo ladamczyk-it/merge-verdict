@@ -23,7 +23,7 @@ Configured in `.env` (loaded at startup):
 | Variable                     | Required | Default                                               | Description                                                                                                              |
 | ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
-| `MERGE_VERDICT_VERSION`      | No       | `0.4.2`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
+| `MERGE_VERDICT_VERSION`      | No       | `0.4.3`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
 | `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                            |
 | `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                         |
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
@@ -50,7 +50,7 @@ max_turns: 5
 block_on_severities: ['BLOCKER']
 
 # Seconds between a webhook and the review it starts, so that a last fix or reply gets in first.
-# Another push starts the wait again. 0 turns it off.
+# Another push starts the wait again, and a `/mv-review` comment skips it. 0 turns it off.
 webhook_delay_seconds: 60
 
 # Pull requests with a matching title get no review. Keys are owner/name, or '*' for every repository;
@@ -79,7 +79,7 @@ diff:
     - '**/*.snap'
     - '*.svg'
     - '*.pdf'
-  max_diff_bytes: 120000
+  max_diff_bytes: 200000
   context_lines: 3
 
 roles:
@@ -107,10 +107,11 @@ roles:
 
 - **`skip_titles`**: Optional. Maps `owner/name` or `'*'` (every repository) to a list of case-sensitive JavaScript regexes, for example `'owner/name': ['^chore: sync with cli-template']`. A pull request whose title matches its repository's list or the `'*'` list opens no case and gets no comment. A renamed pull request is reviewed from its next push, reopen or ready-for-review.
 - **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
-- **`webhook_delay_seconds`**: Optional integer from `0` to `3600`, default `60`. How long a webhook waits before the review starts (or before a post-verdict hint is posted), so that a last fix or reply gets in first. Another push restarts the wait; `0` turns the delay off. After a pull request has a verdict, a push only posts one hint and a `/mv-review` comment asks for the next review.
+- **`webhook_delay_seconds`**: Optional integer from `0` to `3600`, default `60`. How long a webhook waits before the review starts (or before a post-verdict hint is posted), so that a last fix or reply gets in first. Another push restarts the wait; `0` turns the delay off. A `/mv-review` comment skips the wait—both when opening a new case (such as after a verdict, when a push only posts one hint) and by ending the wait of a case already queued for the same commit.
 - **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
 - **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).
 - **`diff.ignore_globs`**: A glob without `/` matches that filename in any directory (like `.gitignore`). The defaults include `*.svg` and `*.pdf` because Git treats SVGs and some PDFs as text, which can otherwise consume `max_diff_bytes`.
+- **`diff.max_diff_bytes`**: Default `200000` (minimum `1`). Maximum byte size of the unified diff passed to the prosecutor; if files are truncated or left out, diff reading is incomplete and the PR cannot be approved.
 - **`diff.context_lines`**: Affects only the diff shown to the prosecutor. Comment-line validation always checks against a separate 3-line-context diff matching GitHub.
 - **`roles.<name>.tools`**: Only read-only `repo` MCP tools are permitted: `read`, `grep`, `glob`.
 - **`agy` quirks**:
@@ -164,7 +165,7 @@ Set `webhook_delay_seconds` in `verdict.config.yaml` (integer `0`–`3600`, defa
 webhook_delay_seconds: 60
 ```
 
-- **Before a verdict**: An accepted webhook creates a `QUEUED` case with `startAfter` set `webhook_delay_seconds` ahead. Neither the opener comment nor the first turn runs until `startAfter` elapses. Another push during the wait supersedes the waiting case and restarts the timer. Set `webhook_delay_seconds: 0` to start immediately.
+- **Before a verdict**: An accepted `pull_request` webhook creates a `QUEUED` case with `startAfter` set `webhook_delay_seconds` ahead. Neither the opener comment nor the first turn runs until `startAfter` elapses. Another push during the wait supersedes the waiting case and restarts the timer, while a `/mv-review` comment ends the wait immediately. Set `webhook_delay_seconds: 0` to start immediately.
 - **After a verdict**: Once a pull request has a resolved verdict (`RESOLVED_APPROVED`, `RESOLVED_CHANGES_REQUESTED`, or `RESOLVED_COMMENTED`), subsequent pushes do not open a new case automatically. The webhook returns HTTP `202`:
 
   ```json
@@ -173,7 +174,7 @@ webhook_delay_seconds: 60
 
   After `webhook_delay_seconds` without another push, Merge Verdict posts one hint comment (``Code changed. If you want a new automatic review, comment `/mv-review`.``) on the pull request's main conversation. Pushing the already-reviewed commit back cancels the pending hint.
 
-- **Starting the next round**: Commenting `/mv-review` (alone as the entire trimmed comment body) in the pull request's main conversation opens a new case (`isRequested: true`), with or without new commits. Any GitHub user with write access can post it, even on pull requests excluded by `skip_titles` or the bot-author rule. Draft and closed pull requests are ignored.
+- **Starting the next round**: Commenting `/mv-review` (alone as the entire trimmed comment body) in the pull request's main conversation opens a new case (`isRequested: true`) immediately without waiting for `webhook_delay_seconds`, with or without new commits. If a `QUEUED` case for the same commit is already waiting out the delay, `/mv-review` ends its wait and marks it `isRequested: true` so it runs once right away instead of being ignored. Any GitHub user with write access can post it, even on pull requests excluded by `skip_titles` or the bot-author rule. Draft and closed pull requests are ignored.
 - **Manual retries**: Calling `POST /cases/:id/retry` clears `startAfter` so the retried case runs without waiting out the delay again.
 
 Apply a delay change and inspect a case's scheduling fields (`startAfter`, `isRequested`, `hintDueAt`, `hintedAt`):
@@ -183,14 +184,14 @@ docker compose up -d --force-recreate
 curl -s http://127.0.0.1:3000/cases/1
 ```
 
-A waiting requested case includes fields such as:
+A waiting webhook-triggered case includes fields such as:
 
 ```json
 {
   "id": 1,
   "status": "QUEUED",
   "startAfter": "2027-01-01T12:01:00.000Z",
-  "isRequested": true,
+  "isRequested": false,
   "hintDueAt": null,
   "hintedAt": null
 }
