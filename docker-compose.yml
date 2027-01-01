@@ -1,6 +1,6 @@
 services:
   merge-verdict:
-    image: ghcr.io/ladamczyk-it/merge-verdict:${MERGE_VERDICT_VERSION:-0.4.1}
+    image: ghcr.io/ladamczyk-it/merge-verdict:${MERGE_VERDICT_VERSION:-0.4.2}
     restart: unless-stopped
     init: true
     env_file: .env
