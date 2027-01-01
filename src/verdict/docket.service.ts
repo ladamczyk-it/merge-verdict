@@ -222,6 +222,33 @@ const verdictSourceOf = ({ role, payload }: CompletedTurn) => {
 const toJson = (value: object): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
+// The commit already has a case. A request ends its wait: whoever asked has nothing more to push.
+const keepCase = async (
+  tx: Prisma.TransactionClient,
+  { id, createdAt, status, startAfter }: Case,
+  { prUpdatedAt, installationId }: PullRequestEvent,
+  requestedStart: Date | null
+): Promise<OpenAnswer> => {
+  const isWaiting = status === 'QUEUED' && startAfter !== null;
+  const newStart =
+    isWaiting && requestedStart && requestedStart < startAfter ? requestedStart : null;
+
+  await tx.case.update({
+    where: { id },
+    data: {
+      // So that a late event from before this one cannot supersede the case.
+      prUpdatedAt,
+      // A reinstalled App has a new id, and the old one can no longer log in.
+      installationId,
+      ...(newStart && { startAfter: newStart, isRequested: true }),
+    },
+  });
+
+  return newStart
+    ? { caseId: id, createdAt, startAfter: newStart }
+    : { ignored: 'this commit already has a case' };
+};
+
 @Injectable()
 export class DocketService {
   constructor(private readonly prisma: PrismaService) {}
@@ -230,7 +257,7 @@ export class DocketService {
     pullRequest: PullRequestEvent,
     { delaySeconds = 0, isRequested = false }: OpenOptions = {}
   ): Promise<OpenAnswer> {
-    const { repo, prNumber, headSha, baseRef, prUpdatedAt, installationId } = pullRequest;
+    const { repo, prNumber, headSha, baseRef, prUpdatedAt } = pullRequest;
     const startAfter = new Date(Date.now() + delaySeconds * 1000);
 
     // The adapter has one connection: a query outside `tx` would join this transaction.
@@ -276,11 +303,7 @@ export class DocketService {
       });
 
       if (match) {
-        // So that a late event from before this one cannot supersede the case.
-        // A reinstalled App has a new id, and the old one can no longer log in.
-        await tx.case.update({ where: { id: match.id }, data: { prUpdatedAt, installationId } });
-
-        return { ignored: 'this commit already has a case' };
+        return keepCase(tx, match, pullRequest, isRequested ? startAfter : null);
       }
 
       await tx.case.updateMany({ where: { repo, prNumber }, data: { hintDueAt: null } });

@@ -128,7 +128,7 @@ export class VerdictConfig {
   @IsIn(SEVERITIES, { each: true })
   block_on_severities: string[];
 
-  /** How long a webhook waits before it is acted on; another push starts the wait again. */
+  /** How long a webhook waits before it is acted on; another push starts the wait again, a review command skips it. */
   @IsInt()
   @Min(0)
   @Max(3600)

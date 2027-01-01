@@ -228,7 +228,7 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
 
 ## Asking for another review
 
-A review starts `webhook_delay_seconds` (default 60) after the webhook, and another push starts the wait again. Once a pull request has a verdict, later pushes start nothing: Merge Verdict posts one hint, and a comment whose whole text is `/mv-review`, in the pull request's main conversation, asks for a new review. Anyone with write access can post it, with or without new commits, also on a pull request that `skip_titles` or the bot-author rule leaves out. Drafts and closed pull requests are not reviewed.
+A review starts `webhook_delay_seconds` (default 60) after the webhook, and another push starts the wait again. Once a pull request has a verdict, later pushes start nothing: Merge Verdict posts one hint, and a comment whose whole text is `/mv-review`, in the pull request's main conversation, asks for a new review, which starts without the wait. Anyone with write access can post it, with or without new commits, also on a pull request that `skip_titles` or the bot-author rule leaves out. Drafts and closed pull requests are not reviewed.
 
 ## Troubleshooting
 

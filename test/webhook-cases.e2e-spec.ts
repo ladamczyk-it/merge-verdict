@@ -252,6 +252,36 @@ describe('a delayed webhook', () => {
     expect(runIds()).toStrictEqual([created.id]);
     expect(github.mainThread).toHaveLength(1);
   });
+
+  it('is not waited for after a review command, and the case is run once', async () => {
+    app.get(VerdictConfig).webhook_delay_seconds = 1;
+    github.restPullRequest = { ...event().pull_request, state: 'open' };
+    await deliver(event());
+
+    const response = await deliverComment(comment('/mv-review'));
+    await settle();
+
+    const [created, ...others] = await cases();
+    expect(others).toStrictEqual([]);
+    expect(response.body).toStrictEqual({ caseId: created.id });
+    expect(created.isRequested).toBe(true);
+    expect(runIds()).toStrictEqual([created.id]);
+
+    await sleep(1000);
+
+    expect(runIds()).toStrictEqual([created.id]);
+  });
+
+  it('is not waited for when a review command opens the case', async () => {
+    app.get(VerdictConfig).webhook_delay_seconds = 60;
+    github.restPullRequest = { ...event().pull_request, state: 'open' };
+
+    await deliverComment(comment('/mv-review'));
+    await settle();
+
+    const [created] = await cases();
+    expect(runIds()).toStrictEqual([created.id]);
+  });
 });
 
 describe('a new commit on the pull request', () => {

@@ -54,7 +54,7 @@ diff:
     - '**/*.snap'
     - '*.svg'
     - '*.pdf'
-  max_diff_bytes: 120000
+  max_diff_bytes: 200000
   context_lines: 3
 
 roles:
@@ -82,7 +82,7 @@ roles:
 
 - **`skip_titles`**: Optional. Maps `owner/name` or `'*'` (every repository) to a list of case-sensitive JavaScript regexes, for example `'owner/name': ['^chore: sync with cli-template']`. A pull request whose title matches its repository's list or the `'*'` list opens no case and gets no comment. A renamed pull request is reviewed from its next push, reopen or ready-for-review.
 - **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
-- **`webhook_delay_seconds`**: Optional, 0 to 3600, default 60. How long a webhook waits before the review starts, so that a last fix or reply gets in first. Another push starts the wait again; `0` turns it off. After a pull request has a verdict, a push only posts a hint, and a `/mv-review` comment asks for the next review.
+- **`webhook_delay_seconds`**: Optional, 0 to 3600, default 60. How long a webhook waits before the review starts, so that a last fix or reply gets in first. Another push starts the wait again; `0` turns it off. After a pull request has a verdict, a push only posts a hint, and a `/mv-review` comment asks for the next review, which starts without the wait.
 - **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
 - **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).
 - **`diff.ignore_globs`**: A glob without `/` matches that filename in any directory (like `.gitignore`).

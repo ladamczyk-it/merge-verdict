@@ -27,7 +27,7 @@ describe('VerdictConfig.diff', () => {
         '*.svg',
         '*.pdf',
       ],
-      max_diff_bytes: 120000,
+      max_diff_bytes: 200000,
       context_lines: 3,
     });
   });

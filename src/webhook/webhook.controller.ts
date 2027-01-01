@@ -181,7 +181,7 @@ export class WebhookController {
         prUpdatedAt,
         installationId,
       },
-      { delaySeconds: this.config.webhook_delay_seconds, isRequested }
+      { delaySeconds: isRequested ? 0 : this.config.webhook_delay_seconds, isRequested }
     );
 
     if ('ignored' in answer) {
