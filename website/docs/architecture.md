@@ -1,13 +1,15 @@
 ---
 title: 'Merge Verdict architecture and trust boundaries'
 sidebar_label: 'Architecture'
-description: 'How Merge Verdict isolates untrusted PR code, runs the prosecutor-attorney-judge state machine in SQLite, handles follow-ups, and decides verdicts in code.'
+description: 'How Merge Verdict isolates PR code, runs the prosecutor-attorney-judge debate in SQLite, handles /mv-review follow-ups, and decides verdicts in code.'
 keywords:
-  - merge verdict architecture
+  - Merge Verdict architecture
+  - adversarial review
   - trust boundaries
   - debate state machine
-  - mcp server
-  - sqlite queue
+  - repo MCP server
+  - SQLite queue
+  - follow-up PR review
 sidebar_position: 3
 ---
 
@@ -52,10 +54,11 @@ The judge only rules on `UPHELD` deadlocks and never states an approval verdict 
 
 ## Case lifecycle & recovery
 
-Every pull request event creates a `Case` row in SQLite. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due retries and recover stale locks.
+Every accepted review event creates a `Case` row in SQLite. `VerdictQueue` runs cases sequentially in-process, and `RetrySweeperService` runs at startup and on `retry.poll_cron` (default every 60 seconds) to re-enqueue due delayed cases and retries, post due post-verdict hints, and recover stale locks.
 
 ![Lifecycle states and crash recovery transitions for a merge-verdict review case.](/diagrams/case-lifecycle.svg)
 
+- **Delayed start & post-verdict hints**: New cases store `startAfter` (`webhook_delay_seconds` ahead) and are neither taken nor given an opener comment until that time passes; another push supersedes the waiting case and restarts the wait. Once a PR has a resolved verdict, later pushes set `hintDueAt` on the resolved case instead of opening a new case, posting at most one hint comment (`hintedAt`) inviting contributors to comment `/mv-review`.
 - **Atomic turns**: Each completed turn updates `Case`, `Claim`, and inserts a unique `(caseId, turn)` row into `CaseEvent` inside one Prisma transaction. A retry repeats only the unfinished turn.
 - **Stale lock recovery**: A case stuck in `IN_PROGRESS` or `AWAITING_JUDGE` whose `lockedAt` is older than 10 minutes is retaken automatically on the next sweep. `retry.cli_timeout_seconds` is capped at `480` (8 minutes) so a running CLI cannot collide with the stale lock window.
 - **Live draft & head checks**: Before every turn and right before posting the final review, `OrchestratorService` queries GitHub for the PR's current state. If the PR became a draft or moved to a new `headSha`, the case is marked `SUPERSEDED` and stops immediately.
@@ -64,14 +67,14 @@ Every pull request event creates a `Case` row in SQLite. `VerdictQueue` runs cas
 
 ## Follow-up reviews
 
-When a PR already has a prior case, the new case runs as a **follow-up**:
+When a PR already has a prior case, the next case runs as a **follow-up**. While an earlier review is still waiting or running, new commits supersede it and open a fresh case automatically. Once a PR has a resolved verdict, later pushes post one hint instead of opening a case, and a `/mv-review` comment in the PR's main conversation (from a human user with write access) opens the next follow-up case (`isRequested: true`), bypassing `skip_titles` and bot-author filters:
 
 1. **Carried claims**: Claims left open by cut-off cases (not yet in a summary) and settled claims (`CONCEDED`/`SUSTAINED`) from the last case with a summary are carried forward as `C1..Ck`, replying in their original GitHub threads.
 2. **Incremental diff**: `GitService.diffFollowUp` computes only the PR's new changes since `lastSummary.headSha`. It falls back to the full diff with a recorded reason when:
    - the base branch changed (`base_changed`),
    - the previous reading was incomplete (`incomplete_prior`), or
    - the two commits cannot be cleanly separated (`inseparable`).
-3. **Comment intake**: `StenographerService` fetches review threads, main-thread comments, and submitted reviews over GraphQL, keeps only non-minimized comments from bots or users with write access, extracts GitHub `suggestion` blocks, and cleans the text. A byte budget (`comment-budget.ts`) caps carried-claim replies at 30 KB and all other comments at 60 KB.
+3. **Comment intake**: `StenographerService` fetches review threads, main-thread comments, and submitted reviews over GraphQL, keeps only non-minimized comments from bots or users with write access, skips pure `/mv-review` trigger comments on the main thread (while keeping comments that mention `/mv-review` alongside other text), extracts GitHub `suggestion` blocks, and cleans the text. A byte budget (`comment-budget.ts`) caps carried-claim replies at 30 KB and all other comments at 60 KB.
 4. **Follow-up answers**: On turn 1, the prosecutor answers every carried claim with `FIXED`, `NOT_FIXED`, `CANT_TELL`, or `DUPLICATE` before raising new claims. A resolved GitHub thread never counts as proof of a fix—only the diff does.
 
 ## Key architectural decisions

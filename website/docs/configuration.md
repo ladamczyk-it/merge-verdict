@@ -1,10 +1,11 @@
 ---
 title: 'Merge Verdict configuration and operations'
 sidebar_label: 'Configuration'
-description: 'Configure Merge Verdict environment variables, verdict.config.yaml options like skip_titles, HTTP endpoints, health checks, and case retries.'
+description: 'Configure Merge Verdict environment variables, verdict.config.yaml (webhook_delay_seconds, skip_titles), HTTP endpoints, health checks, and case retries.'
 keywords:
   - Merge Verdict configuration
   - verdict.config.yaml
+  - webhook_delay_seconds
   - skip_titles
   - environment variables
   - GitHub webhook
@@ -22,7 +23,7 @@ Configured in `.env` (loaded at startup):
 | Variable                     | Required | Default                                               | Description                                                                                                              |
 | ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
-| `MERGE_VERDICT_VERSION`      | No       | `0.4.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
+| `MERGE_VERDICT_VERSION`      | No       | `0.4.1`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
 | `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                            |
 | `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                         |
 | `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
@@ -47,6 +48,10 @@ Validated strictly at boot via `class-validator` (`VerdictConfig`). An invalid f
 ```yaml
 max_turns: 5
 block_on_severities: ['BLOCKER']
+
+# Seconds between a webhook and the review it starts, so that a last fix or reply gets in first.
+# Another push starts the wait again. 0 turns it off.
+webhook_delay_seconds: 60
 
 # Pull requests with a matching title get no review. Keys are owner/name, or '*' for every repository;
 # values are case-sensitive JavaScript regexes.
@@ -100,6 +105,7 @@ roles:
 
 - **`skip_titles`**: Optional. Maps `owner/name` or `'*'` (every repository) to a list of case-sensitive JavaScript regexes, for example `'owner/name': ['^chore: sync with cli-template']`. A pull request whose title matches its repository's list or the `'*'` list opens no case and gets no comment. A renamed pull request is reviewed from its next push, reopen or ready-for-review.
 - **`max_turns`**: Minimum `2`. Each turn is one CLI call; the judge runs after.
+- **`webhook_delay_seconds`**: Optional, integer from `0` to `3600`, default `60`. How long a webhook waits before the review starts, so that a last fix or reply gets in first. Another push starts the wait again; `0` turns it off. After a pull request has a verdict, a push only posts a hint, and a `/mv-review` comment asks for the next review.
 - **`block_on_severities`**: Subset of `BLOCKER`, `WARNING`, `NIT`. Controls which unresolved claims trigger `REQUEST_CHANGES` and which `MITIGATED` downgrades are permitted.
 - **`retry.cli_timeout_seconds`**: Integer between `1` and `480` (kept well below the 10-minute stale lock window).
 - **`diff.ignore_globs`**: A glob without `/` matches that filename in any directory (like `.gitignore`).
@@ -148,11 +154,54 @@ When a pull request title matches a rule, Merge Verdict logs:
 owner/name#42: skipped, the title matches a skip rule
 ```
 
+## How do I delay reviews after a webhook?
+
+Set `webhook_delay_seconds` in `verdict.config.yaml` (integer `0`–`3600`, default `60`) to pause before starting a review so rapid follow-up pushes or comments arrive first:
+
+```yaml
+webhook_delay_seconds: 60
+```
+
+- **Waiting window**: Each accepted `pull_request` or `/mv-review` webhook creates a `QUEUED` case with `startAfter` set `webhook_delay_seconds` ahead. The opener comment (`Case <id> has been registered. The court will begin the hearing shortly.`) is posted only when the wait finishes and the case is taken. Another push during the wait supersedes the waiting case and restarts the timer. Set `webhook_delay_seconds: 0` to start reviews immediately.
+- **After a verdict**: Once a pull request reaches a resolved verdict (`RESOLVED_APPROVED`, `RESOLVED_CHANGES_REQUESTED`, or `RESOLVED_COMMENTED`), subsequent pushes do not open a new case. `POST /webhooks/github` answers HTTP `202` with:
+
+  ```json
+  { "ignored": "a new review starts only on request" }
+  ```
+
+  If the commit or base branch changed and no hint has been posted for that verdict yet, Merge Verdict schedules one hint comment (``Code changed. If you want a new automatic review, comment `/mv-review`.``) after `webhook_delay_seconds` (further pushes reset the wait; reverting to the reviewed commit cancels the pending hint).
+
+- **Requesting the next round**: Commenting `/mv-review` as the entire body of a main-thread PR comment (from a human user with write access on an open, non-draft PR) opens a requested review (`isRequested: true`), even without new commits and even on pull requests otherwise filtered out by `skip_titles` or the bot-author rule.
+
+Apply a `webhook_delay_seconds` change and inspect waiting cases locally:
+
+```bash
+docker compose up -d --force-recreate
+curl -s "http://127.0.0.1:3000/cases?status=QUEUED&limit=1"
+```
+
+A waiting case reports its scheduled `startAfter` timestamp:
+
+```json
+[
+  {
+    "id": 12,
+    "repo": "owner/name",
+    "prNumber": 42,
+    "status": "QUEUED",
+    "startAfter": "2026-12-31T20:15:00.000Z",
+    "isRequested": false,
+    "hintDueAt": null,
+    "hintedAt": null
+  }
+]
+```
+
 ## HTTP endpoints
 
 | Method & Path                | Access                | Description                                                                                                                                                                                                                                                                          |
 | ---------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /webhooks/github`      | Public (HMAC-signed)  | Receives `pull_request` events (`application/json`). Answers `202` with `{ caseId }` or `{ ignored }`, `401` on invalid signature, `400` on malformed payload, `503` if GitHub access check fails.                                                                                   |
+| `POST /webhooks/github`      | Public (HMAC-signed)  | Receives `pull_request` and `issue_comment` events (`application/json`). Answers `202` with `{ caseId }` or `{ ignored }`, `401` on invalid signature, `400` on malformed payload, `503` if GitHub access check or PR lookup fails.                                                  |
 | `GET /cases`                 | Localhost `Host` only | Lists cases newest first. Query params: `repo=owner/name`, `status=<CaseStatus>`, `limit` (default `50`, max `100`), `before=<caseId>`.                                                                                                                                              |
 | `GET /cases/:id`             | Localhost `Host` only | Full case details, including `claims` and `events`. `404` if unknown.                                                                                                                                                                                                                |
 | `POST /cases/:id/retry`      | Localhost `Host` only | Re-queues a `RETRY_WAIT` or `FAILED_PERMANENT` case (`202` with `{ caseId }`). Answers `409` if not retryable, not the newest case of its PR, or changed concurrently.                                                                                                               |
