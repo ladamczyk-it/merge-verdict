@@ -1,57 +1,57 @@
 # Merge Verdict
 
-> Alpha (self-testing) self-hosted Docker service for adversarial AI code review on GitHub pull requests. A prosecutor raises claims, an attorney checks the repo, a judge settles deadlocks, and code decides the verdict using local Claude Code and Antigravity (`agy`) CLIs.
+> Alpha (self-testing) self-hosted Docker service for adversarial AI pull request reviews on GitHub. A prosecutor raises claims, an attorney checks the repo, a judge settles deadlocks, and code decides the verdict using local Claude Code and Antigravity (`agy`) CLIs.
 
 Full docs: https://merge-verdict.adamczyk.ovh/llms-full.txt (each page also as Markdown at <page URL>.md)
 
-Merge Verdict (`v0.4.1`) is a NestJS 12 / Prisma 7 / SQLite (`better-sqlite3`) multi-arch Docker image (`linux/amd64`, `linux/arm64`, including Raspberry Pi) at `ghcr.io/ladamczyk-it/merge-verdict`. Uses Claude Code and `agy` subscriptions; no Redis or LLM API keys.
+Merge Verdict (`v0.4.2`) is a single-process NestJS 12 / Prisma 7 / SQLite (`better-sqlite3`) multi-arch Docker service (`linux/amd64`, `linux/arm64`, including Raspberry Pi) at `ghcr.io/ladamczyk-it/merge-verdict`. No Redis or LLM API keys needed; uses your Claude Code and Antigravity (`agy`) subscriptions.
 
 Docker Compose setup (no `git clone` needed):
 
 - Download `docker-compose.yml` and `.env.example` (as `.env`) from `https://github.com/ladamczyk-it/merge-verdict/releases/latest/download/`.
 - Pre-create `data/claude/{plugins,backups,projects,sessions,session-env,file-history}` and `data/agy/{skills,mcp,plugin_data,knowledge,conversations,brain,bin,implicit}` (`umask 077`, uid/gid `1000`).
-- Mount host `~/.local/bin/agy` `:ro` at `/usr/local/bin/agy` (`@anthropic-ai/claude-code@2.1.356` is bundled).
+- Install host `agy` at `~/.local/bin/agy` (mounted `:ro` at `/usr/local/bin/agy`); `@anthropic-ai/claude-code@2.1.356` is bundled.
 - Log in: `docker compose run --rm merge-verdict claude auth login` and `docker compose run --rm merge-verdict agy login --no-browser`.
-- Start/upgrade: `docker compose pull && docker compose up -d`; reload config, installation IDs, or `agy`: `docker compose up -d --force-recreate`.
-- GitHub App: `Pull requests: Read and write`, `Contents: Read and write`, `Issues: Read-only`; subscribe to `Pull request` and `Issue comment` (`application/json`) at `https://<host>/webhooks/github`. Expose only `/webhooks/github`.
+- Run/upgrade: `docker compose pull && docker compose up -d`. Apply config/env/`agy` changes: `docker compose up -d --force-recreate`.
+- GitHub App: `Pull requests: Read and write`, `Contents: Read and write`, `Issues: Read-only`; `Pull request` and `Issue comment` webhooks (`application/json`) to `https://<host>/webhooks/github`. Expose only `/webhooks/github`.
 
 Configuration files:
 
-- `.env`: required `DATABASE_URL` (`file:/data/merge-verdict.db` Docker, `file:./var/dev.db` local), `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (one-line PEM `\n`), `GITHUB_APP_INSTALLATION_ID` (ID or CSV, oldest first). Optional: `PORT` (`3000`), `MERGE_VERDICT_VERSION` (`0.4.1`), `VERDICT_CONFIG_PATH` (`./verdict.config.yaml`), `TARGET_EVENTS` (`opened,synchronize,reopened,ready_for_review,edited`), `CLAUDE_CODE_OAUTH_TOKEN`.
-- `verdict.config.yaml` (`class-validator` boot check; defaults baked in): `max_turns` (`5`, min `2`), `block_on_severities` (`['BLOCKER']` of `BLOCKER`/`WARNING`/`NIT`), `webhook_delay_seconds` (`60`, `0`–`3600`, `0` off), `skip_titles` (`'*'` or `owner/name` -> non-empty case-sensitive JS regexes), `retry` (`poll_cron`, `cli_timeout_seconds` `1`–`480` default `180`, `max_retry_attempts` `10`, `backoff_minutes`), `diff` (`ignore_globs`, `max_diff_bytes` `120000`, `context_lines` `3`), `roles` (`prosecutor`, `attorney`, `judge`: `engine` `claude`|`agy`, `model`, `effort` `low`|`medium`|`high`|`xhigh`|`max`, `skill_path`, read-only `tools` `read`/`grep`/`glob`).
+- `.env`: required `DATABASE_URL` (`file:/data/merge-verdict.db` in Docker, `file:./var/dev.db` locally), `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (one-line PEM with `\n`), `GITHUB_APP_INSTALLATION_ID` (ID or comma-separated list, oldest first). Optional: `PORT` (`3000`), `MERGE_VERDICT_VERSION` (`0.4.2`), `VERDICT_CONFIG_PATH` (`./verdict.config.yaml`), `TARGET_EVENTS` (`opened,synchronize,reopened,ready_for_review,edited`), `CLAUDE_CODE_OAUTH_TOKEN`.
+- `verdict.config.yaml` (strict `class-validator` boot check; defaults baked in): `max_turns` (`5`, min `2`), `block_on_severities` (`['BLOCKER']`, subset of `BLOCKER`/`WARNING`/`NIT`), `webhook_delay_seconds` (`60`, `0`–`3600`, `0` off), optional `skip_titles` (`'*'` or `owner/name` -> non-empty case-sensitive JS regexes), `retry` (`poll_cron`, `cli_timeout_seconds` `1`–`480` default `180`, `max_retry_attempts` `10`, `backoff_minutes`), `diff` (`ignore_globs` incl. `*.svg`/`*.pdf`, `max_diff_bytes` `120000`, `context_lines` `3`), `roles` (`prosecutor`/`attorney`/`judge`: `engine` `claude`|`agy`, `model`, `effort` `low`|`medium`|`high`|`xhigh`|`max`, `skill_path`, read-only `tools` `read`/`grep`/`glob`).
 
 HTTP endpoints:
 
-- `POST /webhooks/github` (public, `X-Hub-Signature-256`, `application/json`): `pull_request`, `issue_comment`; `202` `{ caseId }` or `{ ignored }`, `400`, `401`, `503` (transient GitHub error).
-- `GET /cases` (localhost `Host` only): newest-first (`repo`, `status`, `limit` max `100`, `before`).
+- `POST /webhooks/github` (public, `X-Hub-Signature-256`, `application/json`): `pull_request` and `issue_comment` (`/mv-review`); `202` `{ caseId }` or `{ ignored }`, `400`, `401`, `503` (transient GitHub error).
+- `GET /cases` (localhost `Host` only): list cases (`repo`, `status`, `limit` max `100`, `before`).
 - `GET /cases/:id` (localhost `Host` only): case with `claims` and `events` (`404` if missing).
-- `POST /cases/:id/retry` (localhost `Host` only): re-queue `RETRY_WAIT`/`FAILED_PERMANENT` (`202`, `404`, `409` if not retryable or not newest for PR).
-- `GET /stats/feedback` and `GET /stats/feedback/report` (localhost `Host` only): JSON and HTML feedback stats (`repo`, `role`, `task`, `since`).
-- `GET /health` (unauthenticated): SQLite (`SELECT 1`, 5 s), `<cli> --version` (60 s cache), `auth` (`claude`: `ok`/`expiring_soon`/`missing`/`expired`; `agy`: `ok`/`missing`); `200` on `ok`/`expiring_soon`, else `503`.
+- `POST /cases/:id/retry` (localhost `Host` only): re-queue `RETRY_WAIT`/`FAILED_PERMANENT` case (`202` `{ caseId }`, `409` if not retryable/newest; clears `startAfter`).
+- `GET /stats/feedback` and `GET /stats/feedback/report` (localhost `Host` only): JSON/HTML role feedback stats (`repo`, `role`, `task`, `since`).
+- `GET /health` (unauthenticated): SQLite (`SELECT 1`, 5 s), `<cli> --version` (60 s cache), `auth` metadata; `200` on `ok`/`expiring_soon`, `503` on failure or `missing`/`expired` auth.
 
 State machine, verdict, and isolation:
 
 - Atomic SQLite turns (`Case`, `Claim`, `CaseEvent`). `CaseStatus`: `QUEUED`, `IN_PROGRESS`, `RETRY_WAIT`, `AWAITING_JUDGE`, `RESOLVED_APPROVED`, `RESOLVED_CHANGES_REQUESTED`, `RESOLVED_COMMENTED`, `SUPERSEDED`, `FAILED_PERMANENT`. `ClaimStatus`: `OPEN`, `DEFENDED`, `MITIGATED`, `CONCEDED`, `DISMISSED`, `UPHELD`, `SUSTAINED`, `OVERRULED`.
-- Code (`decideVerdict()`), never the judge, chooses `REQUEST_CHANGES` (blocking `CONCEDED`/`SUSTAINED` claim), `APPROVE` (no blocking claim and full diff read), or `COMMENT`.
-- Child CLIs get only `PATH`, `HOME`, `LANG`, run in an empty temp dir with native tools off, and read the clone only via the read-only `repo` MCP server (`read`, `grep`, `glob`). Attorney quotes are verified against real files.
+- Code (`decideVerdict()`), never the judge, chooses `REQUEST_CHANGES` (blocking `CONCEDED`/`SUSTAINED` claim), `APPROVE` (none left and complete diff), or `COMMENT`.
+- CLIs get only `PATH`, `HOME`, `LANG`, start in an empty temp dir with native tools off, and read the clone via the read-only `repo` MCP server (`read`, `grep`, `glob`). Attorney quotes are verified against real files.
 
 Limits and gotchas:
 
-- `/cases` and `/stats` have no login; `LocalHostGuard` checks only `Host` (`localhost`, `127.0.0.1`, `[::1]`, else `403`). Never expose the full port.
-- `GITHUB_TOKEN` PATs are unsupported. Enable GitHub's "Dismiss stale pull request approvals when new commits are pushed".
-- Intake requires a listed `GITHUB_APP_INSTALLATION_ID`, plus `pull_request` (`TARGET_EVENTS`, `edited` only on base change, open, non-draft, non-bot with write access, no `skip_titles` match) or an `issue_comment` with body `/mv-review` from a human with write access on an open non-draft PR.
-- Reviews wait `webhook_delay_seconds` (default `60`; new pushes restart wait; opener posts when taken). Post-verdict pushes post one hint instead of a case; `/mv-review` starts a requested follow-up (`isRequested: true`, with or without commits) and bypasses `skip_titles` and bot-author filters.
-- `skip_titles` rejects wildcard keys (`'acme/*'`) and empty/invalid regexes; renamed PRs wait for next push, reopen, or ready-for-review.
-- `agy` uses `-p=...` (Linux 131,071-byte arg cap; keep `max_diff_bytes` < 128 KiB if a large-prompt role uses `agy`), rejects `--effort` on `gemini-2.5-pro`/`gemini-4-helium` in 1.6.x (use `gemini-helium`), and can search the web.
-- Claude login expires ~4 weeks (or use `CLAUDE_CODE_OAUTH_TOKEN`). Set `PORT` and `MERGE_VERDICT_VERSION` only in `.env`, not shell; never use Compose `user:`.
-- Sequential queue (`VerdictQueue`); stale locks recover after 10 min (`cli_timeout_seconds` max `480`); `tmpfs` clones cap at 1 GiB / 100,000 entries. Code and PR text go to Anthropic and Google.
+- `/cases` and `/stats` have no login; `LocalHostGuard` checks only `Host` (`localhost`, `127.0.0.1`, `[::1]`, else `403`).
+- No `GITHUB_TOKEN` PATs. Enable GitHub's "Dismiss stale pull request approvals when new commits are pushed".
+- Intake requires a listed `GITHUB_APP_INSTALLATION_ID` plus a `pull_request` event (`TARGET_EVENTS`, `edited` only on base change, non-draft, non-bot with write access, no `skip_titles` match) or an `issue_comment` whose trimmed body is `/mv-review` by a human with write access on an open non-draft PR (overrides `skip_titles` and bot-author rules).
+- Reviews wait `webhook_delay_seconds` (restarted on push). After a verdict, pushes post one hint instead of opening a case until `/mv-review`.
+- `skip_titles` rejects wildcard keys (`'acme/*'`) and empty/invalid regexes; renaming a skipped PR waits for the next push, reopen, or ready-for-review.
+- `agy` passes prompts via `-p=...` (Linux 131,071-byte arg cap; keep `max_diff_bytes` < 128 KiB if a large-prompt role uses `agy`), rejects `--effort` on `gemini-2.5-pro`/`gemini-4-helium` in 1.6.x (use `gemini-helium`), and can search the web.
+- Claude login expires ~4 weeks (or `CLAUDE_CODE_OAUTH_TOKEN`). Set `PORT` and `MERGE_VERDICT_VERSION` only in `.env`; never use Compose `user:`.
+- Cases run sequentially (`VerdictQueue`); stale locks recover after 10 min (`cli_timeout_seconds` max `480`); `tmpfs` clones cap at 1 GiB / 100k entries. Code and PR text are sent to Anthropic and Google.
 
 ## Docs
 
-- [Merge Verdict: AI PR review debate service](https://merge-verdict.adamczyk.ovh/docs/): How Merge Verdict reviews GitHub pull requests via a prosecutor, attorney, and judge debate on local Claude Code and Antigravity CLIs in Docker.
-- [Install Merge Verdict with Docker Compose](https://merge-verdict.adamczyk.ovh/docs/install): Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, set up the GitHub App webhook, authenticate Claude Code and `agy`, and run `/mv-review`.
-- [Merge Verdict architecture and trust boundaries](https://merge-verdict.adamczyk.ovh/docs/architecture): How Merge Verdict isolates PR code, runs the prosecutor-attorney-judge debate in SQLite, handles `/mv-review` follow-ups, and decides verdicts in code.
-- [Merge Verdict configuration and operations](https://merge-verdict.adamczyk.ovh/docs/configuration): Configure Merge Verdict environment variables, `verdict.config.yaml` (`webhook_delay_seconds`, `skip_titles`), HTTP endpoints, health checks, and case retries.
+- [Merge Verdict: AI PR review debate service](https://merge-verdict.adamczyk.ovh/docs/): How Merge Verdict reviews GitHub PRs via a prosecutor, attorney, and judge debate on local Claude Code and Antigravity CLIs in Docker.
+- [Install Merge Verdict with Docker Compose](https://merge-verdict.adamczyk.ovh/docs/install): Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, configure the GitHub App webhook, log in to Claude Code and `agy`, and use `/mv-review`.
+- [Merge Verdict architecture and trust boundaries](https://merge-verdict.adamczyk.ovh/docs/architecture): How Merge Verdict isolates untrusted PR code, runs the prosecutor-attorney-judge state machine in SQLite, handles follow-ups, and decides verdicts in code.
+- [Merge Verdict configuration and operations](https://merge-verdict.adamczyk.ovh/docs/configuration): Configure Merge Verdict environment variables, `verdict.config.yaml` (`skip_titles`, `webhook_delay_seconds`), HTTP endpoints, health checks, and retries.
 - [Contributing and releasing Merge Verdict](https://merge-verdict.adamczyk.ovh/docs/contributing): Run Merge Verdict locally with Node 24, execute quality gates, cut releases with `scripts/release.sh`, and publish multi-arch GHCR Docker images.
 
 ## Optional

@@ -1,7 +1,7 @@
 ---
 title: 'Install Merge Verdict with Docker Compose'
 sidebar_label: 'Installation'
-description: 'Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, set up the GitHub App webhook, authenticate Claude Code and agy, and run /mv-review.'
+description: 'Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, configure the GitHub App webhook, log in to Claude Code and agy, and use /mv-review.'
 keywords:
   - Merge Verdict install
   - Docker Compose
@@ -10,7 +10,7 @@ keywords:
   - Raspberry Pi
   - Claude Code
   - Antigravity CLI
-  - mv-review
+  - '/mv-review'
 sidebar_position: 2
 ---
 
@@ -245,50 +245,42 @@ Merge Verdict runs cleanly on a Raspberry Pi as long as you account for architec
    ```
 4. Confirm Merge Verdict opens inline review threads (if any claims are raised) and posts a single final review titled `Approved by Merge Verdict`, `Changes requested by Merge Verdict`, or `Reviewed by Merge Verdict without approval`.
 
-## How do I request another review?
+## How do I request another review with `/mv-review`?
 
-A review starts `webhook_delay_seconds` (default `60`) after the webhook arrives, and another push restarts the wait before the opener comment is posted. Once a pull request has a verdict, later pushes do not start a new case: Merge Verdict posts one hint comment (``Code changed. If you want a new automatic review, comment `/mv-review`.``) after the delay.
+A review starts `webhook_delay_seconds` (default `60`) after a webhook arrives, and another push during the wait restarts the timer so a last fix or reply gets in first.
 
-To trigger the next review round, post a comment whose entire text is `/mv-review` (surrounding whitespace is ignored) in the pull request's main conversation:
+Once a pull request has a verdict, later pushes do not open a new case automatically. After the delay, Merge Verdict posts one hint comment in the pull request's main conversation:
+
+```text
+Code changed. If you want a new automatic review, comment `/mv-review`.
+```
+
+To start the next review round, post a comment in the pull request's **main conversation** whose entire trimmed text is `/mv-review`:
+
+- **Who can run it**: Any GitHub user (not a bot) with **write access** to the repository.
+- **When it runs**: Works with or without new commits, and also overrides `skip_titles` and the bot-author rule. Comments that mention `/mv-review` alongside other text are ignored.
+- **Skipped states**: Draft and closed pull requests are not reviewed.
+- **Required App setup**: Your GitHub App must have **Issues: Read-only** permission and subscribe to the **Issue comment** event (existing installations must approve the permission update before comments arrive).
+
+Inspect a queued requested review locally before its delay ends:
 
 ```bash
-gh pr comment 42 --body "/mv-review"
+curl -s "http://127.0.0.1:3000/cases?status=QUEUED"
 ```
 
-- **Who can request it**: Any human user with write access to the repository (bot comments are ignored, so Merge Verdict's own hint cannot trigger a review).
-- **What it can review**: Works with or without new commits, and overrides `skip_titles` and the bot-author rule. Draft and closed pull requests are not reviewed.
-- **Inspecting the requested case**: Check the local cases endpoint to confirm the queued or running review has `"isRequested": true`:
-
-```bash
-curl -s "http://127.0.0.1:3000/cases?limit=1"
-```
-
-```json
-[
-  {
-    "id": 12,
-    "repo": "owner/name",
-    "prNumber": 42,
-    "status": "QUEUED",
-    "startAfter": "2026-12-31T20:15:00.000Z",
-    "isRequested": true,
-    "hintDueAt": null,
-    "hintedAt": null
-  }
-]
-```
+The returned case entry includes `"isRequested": true` and a `"startAfter"` timestamp showing when the opener comment will be posted and the review will begin.
 
 ## Troubleshooting
 
-| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Webhook gets `503`                         | GitHub write-access check (or PR lookup on `/mv-review`) failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                                                           |
-| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` `issue_comment`, action is in `TARGET_EVENTS` (for `pull_request`), PR is open and not a draft, its title matches no `skip_titles` rule, author/commenter is not a bot and has write access, and—after a verdict—that you commented `/mv-review`. |
-| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list.                                                                          |
-| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                                                                                               |
-| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                                                                                            |
-| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                                                                                                   |
-| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                                                                                                 |
+| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook gets `503`                         | GitHub write-access check (or pull request lookup for `/mv-review`) failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                                                                                              |
+| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` comment, action is in `TARGET_EVENTS`, PR is open and not a draft, its title matches no `skip_titles` rule, author or commenter is not a bot and has write access. After a verdict, new pushes return `{"ignored": "a new review starts only on request"}` until someone comments `/mv-review`. |
+| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list.                                                                                                                        |
+| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                                                                                                                                             |
+| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                                                                                                                                          |
+| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                                                                                                                                                 |
+| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                                                                                                                                               |
 
 ## Local development (without Docker)
 

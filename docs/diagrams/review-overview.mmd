@@ -5,8 +5,8 @@ output: website/static/diagrams/review-overview.svg
 flowchart LR
   accTitle: How a review works
   accDescr: Overview flow showing a pull request flowing through reviewers, debate rounds, judge verdict, and posted GitHub comments.
-  GH["GitHub PR or\n/mv-review event"] -->|"POST /webhooks/github\n(HMAC verified)"| WH["Webhook Intake"]
-  WH -->|"Opens delayed Case\n(or schedules hint)"| DB[("SQLite\n(Case queue)")]
+  GH["GitHub PR event"] -->|"POST /webhooks/github\n(HMAC verified)"| WH["Webhook Intake"]
+  WH -->|"Creates Case"| DB[("SQLite\n(Case queue)")]
   DB -->|"One case at a time"| ORC["Orchestrator"]
   ORC -->|"Debate turns"| CLI["Claude Code & agy\n(isolated temp dir)"]
   CLI -->|"read / grep / glob"| MCP["repo MCP server\n(PR clone only)"]

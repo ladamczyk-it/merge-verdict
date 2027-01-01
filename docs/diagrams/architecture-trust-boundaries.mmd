@@ -16,7 +16,6 @@ flowchart TB
     Queue["VerdictQueue\n(in-process, sequential)"]
     Sweeper["RetrySweeperService\n(@nestjs/schedule cron)"]
     Docket["DocketService\n(Prisma transactions)"]
-    Notices["NoticesService\n(opener & hint comments)"]
     Orch["OrchestratorService\n(debate state machine)"]
     Steno["StenographerService\n(Markdown parser, no LLM)"]
     Git["GitService\n(shallow clone & diff)"]
@@ -34,18 +33,13 @@ flowchart TB
   GitHub -->|"Signed pull_request &\nissue_comment webhooks"| Webhook
   Webhook --> Docket
   Webhook --> Queue
-  Webhook --> Notices
   Cases --> Docket
   Cases --> Queue
   Health --> DB
   Health -.->|"--version check"| CLI
-  Sweeper -->|"dueCaseIds() / dueHintIds()"| Docket
+  Sweeper -->|"dueCaseIds()"| Docket
   Sweeper --> Queue
-  Sweeper --> Notices
-  Queue --> Notices
   Queue --> Orch
-  Notices --> Docket
-  Notices --> GHService
   Docket <--> DB
   Orch --> Docket
   Orch --> Steno

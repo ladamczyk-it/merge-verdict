@@ -5,9 +5,9 @@ output: website/static/diagrams/case-lifecycle.svg
 stateDiagram-v2
   accTitle: Case lifecycle and recovery
   accDescr: Lifecycle states and crash recovery transitions for a merge-verdict review case.
-  [*] --> QUEUED: Webhook or /mv-review opens case
-  QUEUED --> IN_PROGRESS: Taken after delay (nextRole != JUDGE)
-  QUEUED --> AWAITING_JUDGE: Taken after delay (nextRole == JUDGE)
+  [*] --> QUEUED: Webhook opens case
+  QUEUED --> IN_PROGRESS: Taken (nextRole != JUDGE)
+  QUEUED --> AWAITING_JUDGE: Taken (nextRole == JUDGE)
 
   IN_PROGRESS --> IN_PROGRESS: Turn saved
   IN_PROGRESS --> AWAITING_JUDGE: Transitions to JUDGE
