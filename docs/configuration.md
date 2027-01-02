@@ -92,7 +92,7 @@ roles:
 - **`roles.<name>.tools`**: Only read-only `repo` MCP tools are permitted: `read`, `grep`, `glob`.
 - **`agy` quirks**:
   - `agy` 1.6.x rejects `--effort` with `gemini-2.5-pro` and `gemini-4-helium`; use `gemini-helium`.
-  - With `GEMINI_API_KEY` (`modelProvider: "gemini"`), `agy` 1.6.7 rejects `gemini-helium` with `--effort` (`--effort is not supported for model "gemini-helium"`), and the adapter always passes `--effort`. Pick a Gemini API model such as `gemini-3.8-flash` (verified), `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, or `gemini-3.1-pro`.
+  - With `GEMINI_API_KEY` (`modelProvider: "gemini"`), `agy` 1.6.7 rejects `gemini-helium` with `--effort` (`--effort is not supported for model "gemini-helium"`), and the adapter always passes `--effort`. Startup rejects that combination; pick a Gemini API model such as `gemini-3.8-flash` (verified), `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, or `gemini-3.1-pro`.
   - Linux caps a single CLI argument at 131,071 bytes, and `agy` receives the prompt via `-p=...`. Keep `diff.max_diff_bytes` comfortably under 128 KiB if a role with a large prompt (like `prosecutor`) uses `agy`.
 
 Changes to `verdict.config.yaml` take effect only after a restart:

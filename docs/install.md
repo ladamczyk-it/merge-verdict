@@ -134,7 +134,7 @@ Instead of interactive logins, you can set optional credentials in `.env` (see [
 
 - **`ANTHROPIC_API_KEY`**: Passed only to `claude`. Takes precedence over `CLAUDE_CODE_OAUTH_TOKEN` and the `data/claude` login file.
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: Long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.
-- **`GEMINI_API_KEY`**: Passed only to `agy`, adding `modelProvider: "gemini"` in `--settings`. Replaces the `data/agy` login file. Note that `gemini-helium` is rejected with `--effort` under `modelProvider: "gemini"` (`agy` 1.6.7); override `roles.attorney.model` in `verdict.config.yaml` to a Gemini API model such as `gemini-3.8-flash`.
+- **`GEMINI_API_KEY`**: Passed only to `agy`, adding `modelProvider: "gemini"` in `--settings`. Replaces the `data/agy` login file. Note that `gemini-helium` is rejected with `--effort` under `modelProvider: "gemini"` (`agy` 1.6.7), and startup fails if an `agy` role uses it; override `roles.attorney.model` in `verdict.config.yaml` to a Gemini API model such as `gemini-3.8-flash`.
 
 Blank or whitespace-only values are ignored and fall back to the next configured credential or login file. `GET /health` reports `ok` for a CLI whenever its env credential is non-empty, even if the login file is missing or expired.
 
