@@ -15,7 +15,9 @@ import type { App } from 'supertest/types.js';
 
 const originalPath = process.env.PATH;
 const originalHome = process.env.HOME;
+const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
 const originalOauthToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+const originalGeminiKey = process.env.GEMINI_API_KEY;
 let app: INestApplication<App>;
 let directories: string[] = [];
 let fakeHome: string;
@@ -41,7 +43,9 @@ const writeAuthFiles = () => {
 beforeEach(async () => {
   fakeHome = mkdtempSync(join(tmpdir(), 'merge-verdict-health-e2e-'));
   process.env.HOME = fakeHome;
+  delete process.env.ANTHROPIC_API_KEY;
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  delete process.env.GEMINI_API_KEY;
   writeAuthFiles();
   app = await getApp();
   await app.get(SchedulerRegistry).getCronJob('retry-sweeper').stop();
@@ -51,10 +55,20 @@ afterEach(async () => {
   await app.close();
   process.env.PATH = originalPath;
   process.env.HOME = originalHome;
+  if (originalAnthropicKey === undefined) {
+    delete process.env.ANTHROPIC_API_KEY;
+  } else {
+    process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
+  }
   if (originalOauthToken === undefined) {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   } else {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = originalOauthToken;
+  }
+  if (originalGeminiKey === undefined) {
+    delete process.env.GEMINI_API_KEY;
+  } else {
+    process.env.GEMINI_API_KEY = originalGeminiKey;
   }
   jest.restoreAllMocks();
   rmSync(fakeHome, { recursive: true, force: true });

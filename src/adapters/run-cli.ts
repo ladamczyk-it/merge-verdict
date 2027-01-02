@@ -37,15 +37,34 @@ const describeStartError = (binary: string, cause: NodeJS.ErrnoException): Error
     : new RetryableError(message, { cause });
 };
 
+const buildCliEnv = (binary: Command['binary'], includeAuth: boolean): NodeJS.ProcessEnv => {
+  const { PATH, HOME, LANG, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY } =
+    process.env;
+  const env: NodeJS.ProcessEnv = { PATH, HOME, LANG };
+
+  if (!includeAuth) {
+    return env;
+  }
+
+  if (binary === 'claude') {
+    if (ANTHROPIC_API_KEY?.trim()) {
+      env.ANTHROPIC_API_KEY = ANTHROPIC_API_KEY;
+    } else if (CLAUDE_CODE_OAUTH_TOKEN?.trim()) {
+      env.CLAUDE_CODE_OAUTH_TOKEN = CLAUDE_CODE_OAUTH_TOKEN;
+    }
+  } else if (GEMINI_API_KEY?.trim()) {
+    env.GEMINI_API_KEY = GEMINI_API_KEY;
+  }
+
+  return env;
+};
+
 const startCli = (
   { binary, args }: Pick<Command, 'binary' | 'args'>,
-  workingDirectory: string
+  workingDirectory: string,
+  includeAuth: boolean
 ): ChildProcessWithoutNullStreams => {
-  const { PATH, HOME, LANG, CLAUDE_CODE_OAUTH_TOKEN } = process.env;
-  const env: NodeJS.ProcessEnv =
-    binary === 'claude' && CLAUDE_CODE_OAUTH_TOKEN?.trim()
-      ? { PATH, HOME, LANG, CLAUDE_CODE_OAUTH_TOKEN }
-      : { PATH, HOME, LANG };
+  const env = buildCliEnv(binary, includeAuth);
 
   try {
     return spawn(binary, args, {
@@ -63,7 +82,7 @@ const startCli = (
 const execute = (command: Command, workingDirectory: string): Promise<Execution> =>
   new Promise((resolve, reject) => {
     const { binary, input, timeoutInSeconds } = command;
-    const child = startCli(command, workingDirectory);
+    const child = startCli(command, workingDirectory, true);
     child.on('error', (error) => reject(describeStartError(binary, error)));
 
     // The start failed, and 'error' follows.
@@ -123,7 +142,7 @@ const execute = (command: Command, workingDirectory: string): Promise<Execution>
 export const checkCliStarts = (binary: Command['binary']): Promise<void> =>
   new Promise((resolve, reject) => {
     // agy runs the hooks of the folder it starts in, and only root can write to /.
-    const child = startCli({ binary, args: ['--version'] }, '/');
+    const child = startCli({ binary, args: ['--version'] }, '/', false);
     child.on('error', (error) => reject(describeStartError(binary, error)));
 
     // The start failed, and 'error' follows.

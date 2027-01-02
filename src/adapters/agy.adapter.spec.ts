@@ -55,6 +55,7 @@ const denied = ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 
 describe('AgyAdapter', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
+    delete process.env.GEMINI_API_KEY;
   });
 
   afterEach(() => {
@@ -161,5 +162,34 @@ describe('AgyAdapter', () => {
     const stdout = JSON.stringify({ ...success, status: 'ERROR' });
 
     await expect(run(['read'], { stdout })).rejects.toThrow(RetryableError);
+  });
+
+  it('sets modelProvider to gemini and passes GEMINI_API_KEY when configured', async () => {
+    process.env.GEMINI_API_KEY = 'gemini-api-test';
+
+    await run(['read']);
+
+    const { args, env } = cli.readRecording();
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+
+    expect(settings).toStrictEqual({
+      modelProvider: 'gemini',
+      permissions: { allow: ['mcp(repo/read)'], deny: denied },
+    });
+    expect(env.GEMINI_API_KEY).toBe('gemini-api-test');
+  });
+
+  it('omits modelProvider when GEMINI_API_KEY is blank', async () => {
+    process.env.GEMINI_API_KEY = '   ';
+
+    await run(['read']);
+
+    const { args, env } = cli.readRecording();
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+
+    expect(settings).toStrictEqual({
+      permissions: { allow: ['mcp(repo/read)'], deny: denied },
+    });
+    expect(env.GEMINI_API_KEY).toBeUndefined();
   });
 });

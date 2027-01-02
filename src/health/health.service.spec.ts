@@ -74,7 +74,9 @@ const healthService = (engines: [Engine, Engine, Engine] = ['claude', 'agy', 'cl
 beforeEach(() => {
   fakeHome = mkdtempSync(join(tmpdir(), 'merge-verdict-health-home-'));
   process.env = { ...originalEnv, HOME: fakeHome };
+  delete process.env.ANTHROPIC_API_KEY;
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  delete process.env.GEMINI_API_KEY;
   directories = [];
   queryRaw = jest.fn<() => Promise<unknown>>().mockResolvedValue([{ 1: 1 }]);
 });
@@ -355,6 +357,36 @@ describe('HealthService auth checks', () => {
       auth: { claude: { status: 'ok' }, agy: { status: 'ok' } },
     });
     expect(JSON.stringify(report)).not.toContain('never-leak-me');
+  });
+
+  it('accepts ANTHROPIC_API_KEY and GEMINI_API_KEY even when credential files are absent or expired', async () => {
+    installClis({ claude: {}, agy: {} });
+    writeClaudeCredentials(Date.now() - 1000);
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-never-leak-me';
+    process.env.GEMINI_API_KEY = 'gemini-never-leak-me';
+
+    const report = await healthService().check();
+
+    expect(report).toStrictEqual({
+      status: 'ok',
+      checks: { database: 'ok', claude: 'ok', agy: 'ok' },
+      auth: { claude: { status: 'ok' }, agy: { status: 'ok' } },
+    });
+    expect(JSON.stringify(report)).not.toContain('never-leak-me');
+  });
+
+  it('treats blank ANTHROPIC_API_KEY and GEMINI_API_KEY as missing when credential files are absent', async () => {
+    installClis({ claude: {}, agy: {} });
+    process.env.ANTHROPIC_API_KEY = '   ';
+    process.env.GEMINI_API_KEY = '   ';
+
+    const report = await healthService().check();
+
+    expect(report).toStrictEqual({
+      status: 'failed',
+      checks: { database: 'ok', claude: 'ok', agy: 'ok' },
+      auth: { claude: { status: 'missing' }, agy: { status: 'missing' } },
+    });
   });
 
   it('never leaks token values from credential files', async () => {

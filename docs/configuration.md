@@ -4,18 +4,20 @@
 
 Configured in `.env` (loaded at startup):
 
-| Variable                     | Required | Default                                               | Description                                                                                                              |
-| ---------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.        |
-| `MERGE_VERDICT_VERSION`      | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                   |
-| `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                            |
-| `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                         |
-| `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                 |
-| `GITHUB_APP_ID`              | Yes      | —                                                     | GitHub App ID.                                                                                                           |
-| `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                       |
-| `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric App installation ID, or a comma-separated list of them. See [Installation IDs](#installation-ids).               |
-| `TARGET_EVENTS`              | No       | `opened,synchronize,reopened,ready_for_review,edited` | Comma-separated subset of those five `pull_request` actions. `edited` triggers a case only when the base branch changes. |
-| `CLAUDE_CODE_OAUTH_TOKEN`    | No       | —                                                     | Optional long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.     |
+| Variable                     | Required | Default                                               | Description                                                                                                                            |
+| ---------------------------- | -------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                       | No       | `3000`                                                | HTTP listen port. In Docker Compose, also controls `127.0.0.1:<PORT>:<PORT>`. Set in `.env` only, not your shell.                      |
+| `MERGE_VERDICT_VERSION`      | No       | `0.1.0`                                               | Docker Compose image tag for `ghcr.io/ladamczyk-it/merge-verdict`. Set in `.env` only, not your shell.                                 |
+| `DATABASE_URL`               | Yes      | —                                                     | SQLite connection URL. Docker: `file:/data/merge-verdict.db`. Local dev: `file:./var/dev.db`.                                          |
+| `VERDICT_CONFIG_PATH`        | No       | `./verdict.config.yaml`                               | Path to YAML configuration file.                                                                                                       |
+| `GITHUB_WEBHOOK_SECRET`      | Yes      | —                                                     | Shared secret used to verify `X-Hub-Signature-256` on incoming webhooks.                                                               |
+| `GITHUB_APP_ID`              | Yes      | —                                                     | GitHub App ID.                                                                                                                         |
+| `GITHUB_APP_PRIVATE_KEY`     | Yes      | —                                                     | GitHub App PEM private key (can be single-line with `\n` escapes).                                                                     |
+| `GITHUB_APP_INSTALLATION_ID` | Yes      | —                                                     | Numeric App installation ID, or a comma-separated list of them. See [Installation IDs](#installation-ids).                             |
+| `TARGET_EVENTS`              | No       | `opened,synchronize,reopened,ready_for_review,edited` | Comma-separated subset of those five `pull_request` actions. `edited` triggers a case only when the base branch changes.               |
+| `CLAUDE_CODE_OAUTH_TOKEN`    | No       | —                                                     | Optional long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.                   |
+| `ANTHROPIC_API_KEY`          | No       | —                                                     | Optional Anthropic API key. Passed only to `claude`; takes precedence over `CLAUDE_CODE_OAUTH_TOKEN` and the `data/claude` login file. |
+| `GEMINI_API_KEY`             | No       | —                                                     | Optional Gemini API key. Passed only to `agy` with `modelProvider: "gemini"` in `--settings`; replaces the `data/agy` login file.      |
 
 ### Installation IDs
 
@@ -90,6 +92,7 @@ roles:
 - **`roles.<name>.tools`**: Only read-only `repo` MCP tools are permitted: `read`, `grep`, `glob`.
 - **`agy` quirks**:
   - `agy` 1.6.x rejects `--effort` with `gemini-2.5-pro` and `gemini-4-helium`; use `gemini-helium`.
+  - With `GEMINI_API_KEY` (`modelProvider: "gemini"`), `agy` 1.6.7 rejects `gemini-helium` with `--effort` (`--effort is not supported for model "gemini-helium"`), and the adapter always passes `--effort`. Startup rejects that combination; pick a Gemini API model such as `gemini-3.8-flash` (verified), `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, or `gemini-3.1-pro`.
   - Linux caps a single CLI argument at 131,071 bytes, and `agy` receives the prompt via `-p=...`. Keep `diff.max_diff_bytes` comfortably under 128 KiB if a role with a large prompt (like `prosecutor`) uses `agy`.
 
 Changes to `verdict.config.yaml` take effect only after a restart:

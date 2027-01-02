@@ -55,7 +55,10 @@ const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
 
 const checkClaudeAuth = async (): Promise<ClaudeAuthHealth> => {
-  if (isNonEmptyString(process.env.CLAUDE_CODE_OAUTH_TOKEN)) {
+  if (
+    isNonEmptyString(process.env.ANTHROPIC_API_KEY) ||
+    isNonEmptyString(process.env.CLAUDE_CODE_OAUTH_TOKEN)
+  ) {
     return { status: 'ok' };
   }
 
@@ -93,6 +96,10 @@ const checkClaudeAuth = async (): Promise<ClaudeAuthHealth> => {
 };
 
 const checkAgyAuth = async (): Promise<AgyAuthHealth> => {
+  if (isNonEmptyString(process.env.GEMINI_API_KEY)) {
+    return { status: 'ok' };
+  }
+
   const home = process.env.HOME;
   if (!home) {
     return { status: 'missing' };
