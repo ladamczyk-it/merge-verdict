@@ -1,0 +1,51 @@
+---
+title: 'Merge Verdict: AI PR review debate service'
+sidebar_label: Introduction
+description: 'Merge Verdict reviews GitHub pull requests via a prosecutor, attorney, and judge debate on your local Claude Code and Antigravity CLIs in Docker.'
+keywords:
+  - merge verdict
+  - GitHub pull request review
+  - AI code review
+  - adversarial review
+  - Claude Code
+  - Antigravity CLI
+sidebar_position: 1
+---
+
+# Merge Verdict
+
+> Content is verified against **`merge-verdict` v0.4.3**.
+
+:::info
+**Alpha stage (self-testing):** Merge Verdict is currently being tested on our own repositories. Expect changes to configuration, role prompts, and deployment setup between releases.
+:::
+
+Merge Verdict reviews GitHub pull requests through a structured debate between three AI roles: a **prosecutor** raises claims, an **attorney** checks the code and defends or concedes them, and a **judge** settles deadlocks and writes the closing summary.
+
+The service runs as a self-hosted Docker container backed by SQLite and uses your own **Claude Code** and **Antigravity (`agy`)** CLI subscriptions — no separate LLM API keys or Redis required.
+
+:::warning
+**Code and pull request text are sent to Anthropic and Google.** The container that inspects this untrusted code also holds your logins to both CLIs (`data/claude` and `data/agy`, which are also reachable through the `/data` mount). In addition, `agy` can search the web during a review and no deny rule currently disables it. Review only repositories where this data flow is acceptable.
+:::
+
+## How does a review work?
+
+![Overview flow showing a pull request flowing through reviewers, debate rounds, judge verdict, and posted GitHub comments.](/diagrams/review-overview.svg)
+
+1. **Intake**: GitHub sends a `pull_request` webhook. Merge Verdict verifies the signature, checks the installation ID against the configured list, action, draft status, bot filter, and author write access, then opens a **case** in SQLite with that installation ID.
+2. **Checkout & preflight**: The service makes a shallow clone in `/tmp/merge-verdict`, filters ignored files, trims the diff to `max_diff_bytes`, and computes deterministic **preflight facts** (file categories, line counts, diff coverage).
+3. **Debate in inline threads**:
+   - The **prosecutor** raises numbered claims (`C1`, `C2`, ...) from the diff and preflight facts (and checks carried claims on follow-up reviews).
+   - The **attorney** inspects the clone through the read-only `repo` MCP server and answers each claim as `DEFENDED`, `MITIGATED` (valid issue, lower severity), or `CONCEDED`. Cited quotes are verified against the real files.
+   - The **prosecutor** evaluates those answers (`DISMISSED` or `UPHELD`).
+   - Debate repeats until all claims settle or `max_turns` is reached.
+   - The **judge** always runs last to rule on any remaining `UPHELD` deadlocks (`SUSTAINED` or `OVERRULED`) and write the case **summary**.
+4. **Code-decided verdict**: Application code — not the judge — computes the final GitHub review event (`APPROVE`, `REQUEST_CHANGES`, or `COMMENT`) from claim states, `block_on_severities`, and whether reading the diff was complete.
+5. **Follow-up reviews**: When a PR receives new commits, reopens, leaves draft, or changes base branch, a new case checks open and settled claims from prior cases inside their original threads before reviewing new changes.
+
+## Where should I start?
+
+- **[Installation Guide](./install.md)** — End-to-end setup with Docker Compose, GitHub App setup, CLI authentication, webhook wiring, and **Raspberry Pi** notes.
+- **[Architecture & Decisions](./architecture.md)** — Component trust boundaries, debate and case state machines, follow-up reviews, safety guardrails, and architectural decisions.
+- **[Configuration & Operations](./configuration.md)** — Environment variables, `verdict.config.yaml` options, HTTP routes, health checks, upgrades, and recovery.
+- **[Contributing & Releasing](./contributing.md)** — Local dev checks, cutting a release with `scripts/release.sh`, and the GHCR release workflow.

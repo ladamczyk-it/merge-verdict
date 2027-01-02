@@ -10,6 +10,7 @@ keywords:
   - repo MCP server
   - SQLite queue
   - follow-up PR review
+  - credential isolation
 sidebar_position: 3
 ---
 
@@ -23,7 +24,7 @@ Merge Verdict is a single-process **NestJS 12** (pure ESM, TypeScript) service u
 
 ### Trust boundaries
 
-- **Credential isolation**: Child CLI processes receive only `PATH`, `HOME`, and `LANG`. `GITHUB_*` variables and webhook secrets are never passed to `claude`, `agy`, or `git` hooks. `git` receives the GitHub App installation token strictly scoped to `https://github.com/` via `GIT_CONFIG_*` `extraHeader`. Each case uses only its own installation's token. The `GITHUB_APP_INSTALLATION_ID` list is a security boundary, because anyone can install a public App.
+- **Credential isolation**: Child CLI processes receive only `PATH`, `HOME`, and `LANG`, plus their own optional auth environment variable during review turns (`ANTHROPIC_API_KEY` preferred over `CLAUDE_CODE_OAUTH_TOKEN` for `claude`, or `GEMINI_API_KEY` for `agy`; `--version` health probes receive no auth variables). Neither CLI receives the other CLI's key, and `GITHUB_*` variables and webhook secrets are never passed to `claude`, `agy`, or `git` hooks. `git` receives the GitHub App installation token strictly scoped to `https://github.com/` via `GIT_CONFIG_*` `extraHeader`. Each case uses only its own installation's token. The `GITHUB_APP_INSTALLATION_ID` list is a security boundary, because anyone can install a public App.
 - **Single writer**: Only `GitHubService` writes comments, replies, thread resolutions, and reviews to GitHub.
 - **No repo execution**: Neither CLI runs inside the cloned repository (in particular, `agy` executes `.agents/hooks.json` and `.agents/mcp_config.json` from its working directory even with tools denied). Both CLIs start in an empty temp directory created by `runCli`, with built-in file and shell tools disabled, and access the clone only via the custom `repo` MCP server.
 - **Untrusted input everywhere**: PR titles, descriptions, diffs, code, filenames, comments, and model outputs are treated as data. `StenographerService` strips HTML comments and flags invisible characters with `marked`. Prompts wrap untrusted sections in randomized `<untrusted-<hex>>` delimiters.

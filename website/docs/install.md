@@ -1,7 +1,7 @@
 ---
 title: 'Install Merge Verdict with Docker Compose'
 sidebar_label: 'Installation'
-description: 'Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, configure the GitHub App webhook, log in to Claude Code and agy, and use /mv-review.'
+description: 'Install Merge Verdict with Docker Compose on Linux or Raspberry Pi, configure the GitHub App webhook, authenticate Claude Code and agy, and use /mv-review.'
 keywords:
   - Merge Verdict install
   - Docker Compose
@@ -21,8 +21,8 @@ This guide walks through installing Merge Verdict with **Docker Compose** on Lin
 ## Prerequisites
 
 - A Linux host (x86_64 or ARM64) with **Docker** and **Docker Compose** (`docker compose`).
-- A **Claude** subscription (for Claude Code CLI, installed inside the image as `@anthropic-ai/claude-code@2.1.356`).
-- The **Antigravity (`agy`)** binary installed on the host at `~/.local/bin/agy` (not distributed via npm; mounted read-only into the container).
+- A **Claude** subscription (or an `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`) for Claude Code CLI, installed inside the image as `@anthropic-ai/claude-code@2.1.356`.
+- The **Antigravity (`agy`)** binary installed on the host at `~/.local/bin/agy` (not distributed via npm; mounted read-only into the container), authenticated via interactive login or `GEMINI_API_KEY`.
 - A way to expose **only** the `/webhooks/github` path over HTTPS to GitHub (e.g., reverse proxy, Cloudflare Tunnel, or Tailscale Funnel). Do **not** expose the whole port publicly—the `/cases` routes have no login.
 
 :::note
@@ -146,6 +146,23 @@ docker compose run --rm merge-verdict agy login --status
 
 Expect `Signed in`.
 
+### Alternative: API keys or OAuth token
+
+Instead of interactive logins, you can set optional credentials in `.env` (see [Environment variables](./configuration.md#environment-variables)):
+
+```dotenv
+ANTHROPIC_API_KEY=sk-ant-...
+# Or a long-lived token from `claude setup-token` (used when ANTHROPIC_API_KEY is unset or blank):
+# CLAUDE_CODE_OAUTH_TOKEN=
+GEMINI_API_KEY=AIza...
+```
+
+- **`ANTHROPIC_API_KEY`**: Passed only to `claude`. Takes precedence over `CLAUDE_CODE_OAUTH_TOKEN` and the `data/claude` login file.
+- **`CLAUDE_CODE_OAUTH_TOKEN`**: Long-lived token from `claude setup-token`. Passed only to `claude`; replaces the `data/claude` login file.
+- **`GEMINI_API_KEY`**: Passed only to `agy`, adding `modelProvider: "gemini"` in `--settings`. Replaces the `data/agy` login file. Because `gemini-helium` is rejected with `--effort` under `modelProvider: "gemini"` (`agy` 1.6.7), startup fails if an `agy` role uses it; mount a custom `verdict.config.yaml` and set `roles.attorney.model` to a Gemini API model such as `gemini-3.8-flash`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, or `gemini-3.1-pro`.
+
+Blank or whitespace-only values are ignored and fall back to the next configured credential or login file. `GET /health` reports `ok` for a CLI whenever its env credential is non-empty, even if the login file is missing or expired.
+
 ## 5. Pull and start the service
 
 Merge Verdict is released as a prebuilt multi-arch Docker image (`linux/amd64` and `linux/arm64`) at `ghcr.io/ladamczyk-it/merge-verdict`.
@@ -177,11 +194,15 @@ curl -s http://127.0.0.1:3000/health
 A healthy response is HTTP `200` with:
 
 ```json
-{ "status": "ok", "checks": { "database": "ok", "claude": "ok", "agy": "ok" } }
+{
+  "status": "ok",
+  "checks": { "database": "ok", "claude": "ok", "agy": "ok" },
+  "auth": { "claude": { "status": "ok" }, "agy": { "status": "ok" } }
+}
 ```
 
 :::info
-A `ok` CLI check means the binary started and answered `--version` within 5 seconds. It does **not** verify that the CLI is still logged in.
+An `ok` entry in `checks` means the CLI binary started and answered `--version` within 5 seconds. The `auth` object checks each configured engine's environment credential (`ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` for `claude`, `GEMINI_API_KEY` for `agy`) or its `data/` login file (reporting `expiresAt` and `daysLeft` for interactive Claude logins).
 :::
 
 ## 6. Wire up the GitHub webhook
@@ -273,15 +294,16 @@ The returned case entry includes `"isRequested": true` and a `"startAfter"` time
 
 ## Troubleshooting
 
-| Symptom                                    | Cause & Fix                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook gets `503`                         | GitHub write-access check (or pull request lookup for `/mv-review`) failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                                                                                              |
-| Webhook returns `{"ignored": ...}`         | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` comment, action is in `TARGET_EVENTS`, PR is open and not a draft, its title matches no `skip_titles` rule, author or commenter is not a bot and has write access. After a verdict, new pushes return `{"ignored": "a new review starts only on request"}` until someone comments `/mv-review`. |
-| Case stuck in `FAILED_PERMANENT`           | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list.                                                                                                                        |
-| `claude` fails with auth error             | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart.                                                                                                                                                                                                                                                                                                             |
-| `agy` fails with auth error                | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`.                                                                                                                                                                                                                                                                                          |
-| `This pull request is too large to review` | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                                                                                                                                                 |
-| Permission error writing `data/`           | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                                                                                                                                               |
+| Symptom                                                                         | Cause & Fix                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook gets `503`                                                              | GitHub write-access check (or pull request lookup for `/mv-review`) failed transiently. GitHub does not auto-retry failed deliveries—redeliver from the App's **Advanced → Recent Deliveries** tab.                                                                                                                                                                                                              |
+| Webhook returns `{"ignored": ...}`                                              | Check the installation ID is in the `GITHUB_APP_INSTALLATION_ID` list, event is `pull_request` or a `/mv-review` comment, action is in `TARGET_EVENTS`, PR is open and not a draft, its title matches no `skip_titles` rule, author or commenter is not a bot and has write access. After a verdict, new pushes return `{"ignored": "a new review starts only on request"}` until someone comments `/mv-review`. |
+| Case stuck in `FAILED_PERMANENT`                                                | Run `GET /cases?status=FAILED_PERMANENT`, inspect `lastError`, fix the cause (often an expired CLI login or config error), then `POST /cases/:id/retry`. `is not listed in GITHUB_APP_INSTALLATION_ID` in `lastError` means the case belongs to an installation ID removed from the list.                                                                                                                        |
+| `claude` fails with auth error                                                  | Login expired (~4 weeks). Run `docker compose run --rm merge-verdict claude auth login` and restart, or set `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` in `.env` and run `docker compose up -d --force-recreate`.                                                                                                                                                                                           |
+| `agy` fails with auth error                                                     | Run `docker compose run --rm merge-verdict agy login --no-browser` and confirm `agy login --status` prints `Signed in`, or set `GEMINI_API_KEY` in `.env` with a supported Gemini API model.                                                                                                                                                                                                                     |
+| Startup fails with `model "gemini-helium" is not supported with GEMINI_API_KEY` | `agy` 1.6.7 rejects `gemini-helium` with `--effort` under `modelProvider: "gemini"`. Mount a custom `verdict.config.yaml` and set `roles.attorney.model` to a Gemini API model such as `gemini-3.8-flash`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, or `gemini-3.1-pro`, then recreate the container.                                                                                            |
+| `This pull request is too large to review`                                      | The prompt exceeded `agy`'s 131,071-byte CLI argument cap. Split the PR or lower `diff.max_diff_bytes` in `verdict.config.yaml`.                                                                                                                                                                                                                                                                                 |
+| Permission error writing `data/`                                                | Host directory ownership doesn't match container uid `1000`. Fix ownership (`chown`) or adjust uid/gid per Step 3.                                                                                                                                                                                                                                                                                               |
 
 ## Local development (without Docker)
 
