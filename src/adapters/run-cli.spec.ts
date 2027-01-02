@@ -92,7 +92,9 @@ describe('runCli', () => {
   });
 
   it('hides every variable but PATH, HOME and LANG from the CLI', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete process.env.GEMINI_API_KEY;
     Object.assign(process.env, {
       HOME: '/home/verdict',
       LANG: 'C.UTF-8',
@@ -329,6 +331,9 @@ describe('checkCliStarts', () => {
     Object.assign(process.env, {
       HOME: '/home/verdict',
       LANG: 'C.UTF-8',
+      ANTHROPIC_API_KEY: 'sk-ant-api03-test',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+      GEMINI_API_KEY: 'gemini-test',
       GITHUB_WEBHOOK_SECRET: 'secret',
     });
 
@@ -402,9 +407,12 @@ describe('checkCliStarts', () => {
   }, 10_000);
 });
 
-describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
+describe('runCli auth environment variables', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete process.env.GEMINI_API_KEY;
   });
 
   afterEach(() => {
@@ -456,6 +464,121 @@ describe('runCli CLAUDE_CODE_OAUTH_TOKEN', () => {
     });
 
     await run();
+
+    const { env } = cli.readRecording();
+    delete env.__CF_USER_TEXT_ENCODING;
+
+    expect(env).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+    });
+  });
+
+  it('passes ANTHROPIC_API_KEY only to claude and prefers it over CLAUDE_CODE_OAUTH_TOKEN', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      ANTHROPIC_API_KEY: 'sk-ant-api03-test',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+      GITHUB_TOKEN: 'secret',
+    });
+
+    await run();
+    const claudeEnv = cli.readRecording().env;
+    delete claudeEnv.__CF_USER_TEXT_ENCODING;
+
+    expect(claudeEnv).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      ANTHROPIC_API_KEY: 'sk-ant-api03-test',
+    });
+
+    const agyCli = fakeCli('agy', {});
+    process.env.PATH = `${agyCli.directory}${delimiter}${originalEnv.PATH}`;
+    try {
+      await runCli({ binary: 'agy', args: [], input: '', timeoutInSeconds: 30 });
+      const agyEnv = agyCli.readRecording().env;
+      delete agyEnv.__CF_USER_TEXT_ENCODING;
+
+      expect(agyEnv).toStrictEqual({
+        PATH: process.env.PATH,
+        HOME: '/home/verdict',
+        LANG: 'C.UTF-8',
+      });
+    } finally {
+      rmSync(agyCli.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to CLAUDE_CODE_OAUTH_TOKEN when ANTHROPIC_API_KEY is blank', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      ANTHROPIC_API_KEY: '   ',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+    });
+
+    await run();
+
+    const { env } = cli.readRecording();
+    delete env.__CF_USER_TEXT_ENCODING;
+
+    expect(env).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-test',
+    });
+  });
+
+  it('passes GEMINI_API_KEY only to agy when non-empty', async () => {
+    Object.assign(process.env, {
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      GEMINI_API_KEY: 'gemini-api-test',
+      GITHUB_TOKEN: 'secret',
+    });
+
+    await run();
+    const claudeEnv = cli.readRecording().env;
+    delete claudeEnv.__CF_USER_TEXT_ENCODING;
+
+    expect(claudeEnv).toStrictEqual({
+      PATH: process.env.PATH,
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+    });
+
+    const agyCli = fakeCli('agy', {});
+    process.env.PATH = `${agyCli.directory}${delimiter}${originalEnv.PATH}`;
+    try {
+      await runCli({ binary: 'agy', args: [], input: '', timeoutInSeconds: 30 });
+      const agyEnv = agyCli.readRecording().env;
+      delete agyEnv.__CF_USER_TEXT_ENCODING;
+
+      expect(agyEnv).toStrictEqual({
+        PATH: process.env.PATH,
+        HOME: '/home/verdict',
+        LANG: 'C.UTF-8',
+        GEMINI_API_KEY: 'gemini-api-test',
+      });
+    } finally {
+      rmSync(agyCli.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('hides blank GEMINI_API_KEY from agy', async () => {
+    cli = fakeCli('agy', {});
+    process.env.PATH = `${cli.directory}${delimiter}${originalEnv.PATH}`;
+    Object.assign(process.env, {
+      HOME: '/home/verdict',
+      LANG: 'C.UTF-8',
+      GEMINI_API_KEY: '   ',
+    });
+
+    await runCli({ binary: 'agy', args: [], input: '', timeoutInSeconds: 30 });
 
     const { env } = cli.readRecording();
     delete env.__CF_USER_TEXT_ENCODING;

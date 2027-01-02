@@ -40,6 +40,11 @@ export class AgyAdapter implements RunnerAdapter {
       deny: hasTools ? deniedPermissions : [...deniedPermissions, 'mcp(*)'],
     };
 
+    const settings = {
+      ...(process.env.GEMINI_API_KEY?.trim() ? { modelProvider: 'gemini' } : {}),
+      permissions,
+    };
+
     const { exitCode, output, stderr } = await runCli({
       binary: 'agy',
       args: [
@@ -54,7 +59,7 @@ export class AgyAdapter implements RunnerAdapter {
         '--effort',
         role.effort,
         '--settings',
-        JSON.stringify({ permissions }),
+        JSON.stringify(settings),
         promptArgument,
       ],
       input: '',
